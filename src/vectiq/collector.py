@@ -195,7 +195,7 @@ class Collector:
                 log.warning("tracked bank failed", exc_info=True)
         return anchor
 
-    def _flat(self, frac: float, note: str = "", players_: str = "", pct: float | None = None) -> tuple[float, str]:
+    def _flat(self, frac: float, note: str = "", players_: str = "", pct: float | None = None, gid: int | None = None) -> tuple[float, str]:
         """ST3/ST5 alerts use ONE fixed dollar stake (VECTIQ_FLAT_STAKE, default $2; 0 = evidence/drawdown sizing).
         Mixed stakes across strategies that bet the same outcome lengthened the drawdown and earned less (12 nov study).
         The hard stops stay: frac == 0 (evidence, 30 % drawdown) still silences the alert."""
@@ -213,6 +213,10 @@ class Collector:
                     note = (note + "\n" if note else "") + f"👤 Jugadores de pocos puntos: stake ×{m:.1f}."
                 elif m <= 0.85:
                     note = (note + "\n" if note else "") + f"👤 Jugadores de más puntos: stake ×{m:.1f}."
+            rm = self._repeat_mult(gid)
+            if rm < 0.995:
+                stake = min(bankroll.MAX_STAKE, max(bankroll.MIN_STAKE, round(stake * rm * 2) / 2))
+                note = (note + "\n" if note else "") + f"🔗 Otra alerta del mismo partido (resultados casi idénticos): stake ×{rm:.1f}."
             x, why = self._book_brake()
             if x < 0.995:
                 stake = min(bankroll.MAX_STAKE, max(bankroll.MIN_STAKE, round(stake * x * 2) / 2))
@@ -225,6 +229,17 @@ class Collector:
         if self.flat_stake > 0 and frac > 0 and self._bank() > 0:
             return min(self.flat_stake / self._bank(), 0.05), "Stake fijo."
         return frac, note
+
+    def _repeat_mult(self, gid: int | None) -> float:
+        """ST3/ST5/ST0 alerts on the same match have outcomes correlated 0.85 (28 nov study): the 2nd and 3rd one get GAME_CAP x the stake."""
+        cap = float(os.environ.get("VECTIQ_GAME_CAP", "0.5"))
+        if gid is None or not 0.0 < cap < 1.0 or getattr(self, "st3", None) is None:
+            return 1.0
+        try:
+            n = self.st3.db.execute("SELECT COUNT(*) FROM alerts WHERE game_id=? AND kind IN ('bet','st5','st0')", (gid,)).fetchone()[0]
+        except Exception:  # noqa: BLE001 - never block an alert over this
+            return 1.0
+        return cap if n >= 1 else 1.0
 
     def _book_brake(self) -> tuple[float, str]:
         """Book-level stake multiplier (signals/brake.py), cached 15 min. 1.0 when off, in fixed-$ mode or on any problem."""
@@ -517,7 +532,7 @@ class Collector:
             if left < frac:
                 frac = max(0.0, left)
                 note = "Ya hay apuesta PRE en este partido: tope 2 % entre las dos."
-        frac, note = self._flat(frac, note, al.players, pct=self.stake_pct * bankroll.REL_ST3)
+        frac, note = self._flat(frac, note, al.players, pct=self.stake_pct * bankroll.REL_ST3, gid=al.game_id)
         if talk and ok and frac >= 0.0025:
             mid = self._chan_alert(telegram.format_st3(al, self._bank(), frac, al.url, note=note),
                                     telegram.exec_buttons(al.game_id))
@@ -564,7 +579,7 @@ class Collector:
         if ok and ev <= 0:
             ok, why = False, "evidencia reciente insuficiente"
         frac = st3.stake_fraction(self.st0.drawdown(), ev)
-        frac, note = self._flat(frac, "", al.players, pct=st0.STAKE_PCT)
+        frac, note = self._flat(frac, "", al.players, pct=st0.STAKE_PCT, gid=al.game_id)
         if ok and frac >= 0.0025:
             mid = self._chan_alert(telegram.format_st0(al, self._bank(), frac, al.url, note=note), telegram.exec_buttons(al.game_id))
             self._fan("st0", al.game_id, al.ts_ms, al.players, st0.STAKE_PCT,
@@ -605,7 +620,7 @@ class Collector:
         if ok and ev <= 0:
             ok, why = False, "evidencia reciente insuficiente: el ROI de las últimas apuestas no supera cero con margen"
         frac, note = st5.stake_for(self.st5.drawdown(), other, ev)
-        frac, note = self._flat(frac, note, al.players)
+        frac, note = self._flat(frac, note, al.players, gid=al.game_id)
         if ok and frac >= 0.0025:
             mid = self._chan_alert(telegram.format_st5(al, self._bank(), frac, al.url, note=note),
                                     telegram.exec_buttons(al.game_id))
@@ -681,7 +696,8 @@ class Collector:
             return
         m, now = self._tilt(players_), time.time()
         bx, bwhy = self._book_brake()
-        m *= bx
+        rm = self._repeat_mult(gid)
+        m *= bx * rm
         for uid, u in self.users.active():
             try:
                 bank = self.users.bank(u, self._dbs())
@@ -691,11 +707,13 @@ class Collector:
                 frac = min(stake / bank, 0.05)
                 stake = round(bank * frac, 2)
                 note = f"📊 Stake recalculado: banca ${bank:,.2f} → ${stake:,.2f} por alerta." if redo else ""
-                mt = m / bx if bx > 0 else m
+                mt = m / (bx * rm) if bx * rm > 0 else m
                 if mt >= 1.15:
                     note += ("\n" if note else "") + f"👤 Jugadores de pocos puntos: stake ×{mt:.1f}."
                 elif mt <= 0.85:
                     note += ("\n" if note else "") + f"👤 Jugadores de más puntos: stake ×{mt:.1f}."
+                if rm < 0.995:
+                    note += ("\n" if note else "") + f"🔗 Otra alerta del mismo partido (resultados casi idénticos): stake ×{rm:.1f}."
                 if bx < 0.995:
                     note += ("\n" if note else "") + f"🛡️ Freno de cartera ×{bx:.2f}: {bwhy}."
                 if self.send_to(uid, build(bank, frac, note), telegram.exec_buttons(gid), False) is not None:

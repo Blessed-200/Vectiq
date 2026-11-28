@@ -114,3 +114,29 @@ def test_default_stake_weights_are_the_risk_matched_ones():
     from vectiq.signals import st0
     assert abs(bankroll.STAKE_PCT * bankroll.REL_ST3 - 0.007) < 1e-9 and bankroll.STAKE_PCT == 0.01 and st0.STAKE_PCT == 0.0065
     assert panel.PCTS == (0.007, 0.01, 0.0065)
+
+
+def _with_alerts(c, rows):
+    c.st3.db.execute("CREATE TABLE IF NOT EXISTS alerts(game_id INTEGER, kind TEXT, ts_ms INTEGER, message_id INTEGER, line REAL, price REAL, PRIMARY KEY(game_id, kind))")
+    c.st3.db.executemany("INSERT INTO alerts(game_id, kind, ts_ms) VALUES(?,?,0)", rows)
+    c._book_brake = lambda: (1.0, "")
+    return c
+
+
+def test_second_alert_on_the_same_match_gets_half_the_stake(tmp_path):
+    c = _with_alerts(_collector(tmp_path), [(7, "st0")])
+    first, note1 = c._flat(0.01, "", "A vs B", gid=99)           # match with no earlier alert
+    second, note2 = c._flat(0.01, "", "A vs B", gid=7)           # ST0 already alerted match 7
+    assert abs(second * 2 - first) <= 0.003 and "Otra alerta del mismo partido" in note2 and "Otra alerta" not in note1
+
+
+def test_repeat_cap_can_be_switched_off_and_ignores_non_bet_kinds(tmp_path, monkeypatch):
+    c = _with_alerts(_collector(tmp_path), [(7, "st0"), (8, "pre")])
+    assert c._repeat_mult(8) == 1.0 and c._repeat_mult(None) == 1.0 and c._repeat_mult(7) == 0.5
+    monkeypatch.setenv("VECTIQ_GAME_CAP", "1")
+    assert c._repeat_mult(7) == 1.0
+
+
+def test_repeat_cap_never_breaks_when_the_alerts_table_is_missing(tmp_path):
+    c = _collector(tmp_path)
+    assert c._repeat_mult(7) == 1.0
