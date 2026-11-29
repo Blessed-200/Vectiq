@@ -82,3 +82,8 @@ Notebooks: VQD (descubrimiento), VQC (combinaciones, GPU), VQM (microscopio). Da
 - Latencia del bot (tabla `alert_timing`, desde la corrida con 0d8c2db): detección→envío medio 1,6 s (ST5), 1,8 s (ST3), 2,3 s (ST0); máx. 5,4 / 4,8 / 16,4 s. La demora relevante es la humana (~35 s del aviso al boleto) y el movimiento de la línea, no el bot.
 - Incidente 28/11: la corrida de las 12:38 UTC perdió el runner («hosted runner lost communication») y las alertas se detuvieron ≈16:00–18:19 UTC (≈2 h 20 min); el vigilante no arrancó otra porque la corrida muerta seguía «in_progress» hasta las 17:04. Pendiente (sin aplicar, riesgo de alertas duplicadas): que el vigilante use como latido la fecha del último ledger publicado (>50 min sin publicar = muerta).
 - Ledgers de 28/11 ya usan los pesos 0,7/1,0/0,65 % y el freno de cartera (corrida desde las 18:19 UTC, commit 79c7c4c).
+
+## Estudio de jugadores (29/11)
+Detalle en `docs/ESTUDIO_JUGADORES.md`; código `tools/research/player_study.py`. Resumen: la nota de jugadores ordena los partidos (Under prepartido +11,8 % → −8,7 % por quintil,
+hacia adelante), pero con R² ≈ 1 % y sin superar aún al tilt actual sobre las apuestas reales; Over no es rentable (margen 9,3 %); la línea baja (< 108,2) casi no tiene ventaja; el modelo
+no ordena por EV (ST0 corr −0,02; ST5 sobreconfiado 66,3 % frente a 60,3 %). Validación preinscrita con días desde el 29/11 (revisar el 04/12). Sin cambios en vivo.
