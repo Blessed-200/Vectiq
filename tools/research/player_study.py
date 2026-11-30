@@ -100,8 +100,33 @@ def block_ci(u: pd.Series, blocks: pd.Series, rng, n=1500):
     return np.percentile(r, [2.5, 97.5]) * 100
 
 
+def logloss_gain(s: pd.DataFrame, rng, first_day: int | None = None) -> tuple[float, float, float, int]:
+    """H4: log-loss gained by adding the score to the book's own no-vig probability recalibrated with intercept + slope (walk-forward by day)."""
+    from sklearn.linear_model import LogisticRegression
+    s = s.copy()
+    pm = (1 / s.un0) / ((1 / s.un0) + (1 / s.ov0))
+    s["lp"], s["y"] = np.log(pm / (1 - pm)), (s.final < s.L0).astype(int)
+    gains = []
+    for day in sorted(s.dayn.unique())[6:]:
+        tr, te = s[s.dayn < day], s[s.dayn == day]
+        if len(tr) < 800 or len(te) < 30 or (first_day is not None and day < first_day):
+            continue
+        pa = LogisticRegression(C=100).fit(tr[["lp"]], tr.y).predict_proba(te[["lp"]])[:, 1]
+        pb = LogisticRegression(C=100).fit(tr[["lp", "sc"]], tr.y).predict_proba(te[["lp", "sc"]])[:, 1]
+        ll = lambda p: -(te.y * np.log(p) + (1 - te.y) * np.log(1 - p))
+        gains.append(pd.DataFrame({"dayn": day, "g": (ll(pa) - ll(pb)).values}))
+    if not gains:
+        return float("nan"), float("nan"), float("nan"), 0
+    o = pd.concat(gains)
+    g = o.groupby("dayn").g.agg(["sum", "count"])
+    b = [g["sum"].values[i].sum() / g["count"].values[i].sum() for i in (rng.integers(0, len(g), len(g)) for _ in range(2000))]
+    return o.g.mean(), np.percentile(b, 2.5), np.percentile(b, 97.5), len(o)
+
+
 def report(s: pd.DataFrame, ledger: Path, eval_from: str | None) -> None:
     rng = np.random.default_rng(0)
+    s0 = s[s.final.notna()]                       # H4 trains on every earlier day even when the report is restricted to the holdout
+    cut = None
     if eval_from:
         cut = int((pd.Timestamp(eval_from, tz="UTC").timestamp() - 10 * 3600) // 86400)
         s = s[s.dayn >= cut]
@@ -118,6 +143,8 @@ def report(s: pd.DataFrame, ledger: Path, eval_from: str | None) -> None:
     print(f"\nH1 spread Q1-Q5 (Under): {(q1.uU.mean() - q5.uU.mean()) * 100:+.1f} pts")
     low = s.centre0 < 108.2
     print(f"H3 Under ROI, book centre < 108.2: {s[low].uU.mean() * 100:+.1f} % (n={low.sum()})  vs >= 108.2: {s[~low].uU.mean() * 100:+.1f} %")
+    gain, lo, hi, n = logloss_gain(s0, rng, cut if eval_from else None)
+    print(f"H4 log-loss gain over the recalibrated book (intercept+slope): {gain:+.5f} nats [{lo:+.5f}, {hi:+.5f}] (n={n})")
     print("\n## Real bets (paper ledgers)")
     sd = s.sc.std()
     for k in BET_KINDS:

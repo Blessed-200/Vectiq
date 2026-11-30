@@ -87,3 +87,6 @@ Notebooks: VQD (descubrimiento), VQC (combinaciones, GPU), VQM (microscopio). Da
 Detalle en `docs/ESTUDIO_JUGADORES.md`; código `tools/research/player_study.py`. Resumen: la nota de jugadores ordena los partidos (Under prepartido +11,8 % → −8,7 % por quintil,
 hacia adelante), pero con R² ≈ 1 % y sin superar aún al tilt actual sobre las apuestas reales; Over no es rentable (margen 9,3 %); la línea baja (< 108,2) casi no tiene ventaja; el modelo
 no ordena por EV (ST0 corr −0,02; ST5 sobreconfiado 66,3 % frente a 60,3 %). Validación preinscrita con días desde el 29/11 (revisar el 04/12). Sin cambios en vivo.
+
+## Laboratorio externo y verificación (30/11)
+`docs/LABORATORIO_CODEX.md`. Codex confirma los ROI de papel, la correlación entre estrategias y que el EV no ordena; su escenario clave: con la línea de la casa corregida del todo el Under queda en ≈ +0,4 % [−1,2; +1,9]. El stake actual está en la frontera y ninguna regla de tamaño domina. Mi nota de jugadores sí mejora a la casa recalibrada (log-loss +0,003) y contradice su «ningún modelo supera»; se decide con el holdout (H4 añadido a la preinscripción, `docs/ESTUDIO_JUGADORES.md`). El ZIP vive en la rama `vectiq-lab-2026-11-29-zip` (LFS), no en `main`.

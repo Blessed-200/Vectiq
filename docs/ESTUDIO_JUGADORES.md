@@ -43,7 +43,8 @@ ST3+ST5, lo que ocurra último:
 - **H1:** Q1 − Q5 del Under prepartido ≥ +10 pts y el IC95 de Q1 por encima de 0.
 - **H2:** ST3+ST5, ROI del cuartil de nota alta ≥ 8 pts por debajo del resto.
 - **H3:** Under con centro < 108,2 rinde ≥ 4 pts menos que con ≥ 108,2.
-- **Decisión:** si H1 y H2 se cumplen, proponer tilt v2 (memoria larga, línea y descanso; C = 0,8, piso 0,2) frente al actual; si H2 falla, no se toca nada. Hasta
+- **H4:** mejora de log-loss de añadir la nota a la probabilidad sin margen de la casa recalibrada con intercepto y pendiente ≥ +0,001 nats con el IC95 por encima de 0 (histórico: +0,0032 [+0,0011; +0,0053]).
+- **Decisión:** si H1, H2 y H4 se cumplen, proponer tilt v2 (memoria larga, línea y descanso; C = 0,8, piso 0,2) frente al actual; si H2 falla, no se toca nada. Hasta
   entonces no se cambia ningún stake por esta vía.
 
 ## Siguiente fase (datos que faltan)
