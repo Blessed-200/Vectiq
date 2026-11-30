@@ -90,3 +90,6 @@ no ordena por EV (ST0 corr −0,02; ST5 sobreconfiado 66,3 % frente a 60,3 %). V
 
 ## Laboratorio externo y verificación (30/11)
 `docs/LABORATORIO_CODEX.md`. Codex confirma los ROI de papel, la correlación entre estrategias y que el EV no ordena; su escenario clave: con la línea de la casa corregida del todo el Under queda en ≈ +0,4 % [−1,2; +1,9]. El stake actual está en la frontera y ninguna regla de tamaño domina. Mi nota de jugadores sí mejora a la casa recalibrada (log-loss +0,003) y contradice su «ningún modelo supera»; se decide con el holdout (H4 añadido a la preinscripción, `docs/ESTUDIO_JUGADORES.md`). El ZIP vive en la rama `vectiq-lab-2026-11-29-zip` (LFS), no en `main`.
+
+## Exploración de patrones (30/11)
+`docs/EXPLORACION_PATRONES.md`, código `tools/research/pattern_scan.py`. Un modelo de estado ordena las líneas (decil mejor +12,1 %, peor −6,6 %), pero dentro de ST0/ST3/ST5 no hay gradiente fiable: los patrones (primer set unilateral, 2-0, línea prepartido alta; brecha de nivel enorme sin ventaja) son lo que las estrategias ya filtran. Hallazgo de método: los finales ausentes de la cinta son largos (110,2 frente a 103,6); hay que recuperarlos del ledger. Preinscripción P1–P4 para el ciego del 04/12.
