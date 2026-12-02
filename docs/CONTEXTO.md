@@ -56,6 +56,7 @@ Notebooks: VQD (descubrimiento), VQC (combinaciones, GPU), VQM (microscopio). Da
 - No cambiar stakes/filtros de producción sin prueba y aviso. Publicar directo a `main` está autorizado por el dueño (27/11) **después de pruebas**, avisando de lo hecho.
 
 ## 10. Pendientes vivos
+**Antes de actuar el 04/12 leer `docs/PLAN_04_12.md` (lista completa, comandos y criterios preinscritos).**
 1. Revisión de la sombra el 04/12 (ver §3). 2. R5b. 3. Medir latencia de entrega con `alert_timing`. 4. Vigilar ST3 (ROI de los últimos 6 días +5,8 % vs +15 % acumulado). 5. PR #31. 6. Posibles mejoras de envío (conexión persistente, envío paralelo) tras medir.
 
 ## Hallazgos del 28/11 (ver también el chat)
