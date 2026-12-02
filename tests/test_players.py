@@ -18,7 +18,8 @@ def _rows(n=1500, seed=3):
     return rows
 
 
-def test_ridge_finds_low_and_high_scoring_players():
+def test_ridge_finds_low_and_high_scoring_players(monkeypatch):
+    monkeypatch.setattr(players, "HALF_DAYS", 5.0)   # the synthetic fixture was calibrated for the old 5-day memory
     r = Ratings()
     assert r.fit(_rows(), now_days=20016.0)
     assert r.mult("P0 vs P1") > 1.15          # two low-scoring players: more stake
@@ -45,8 +46,9 @@ def test_load_joins_obs_with_finals():
     assert Ratings.load(st2, cal) == [("A", "B", -5.0, 1.0)]
 
 
-def test_collector_flat_tilts_stake_by_players(tmp_path):
+def test_collector_flat_tilts_stake_by_players(tmp_path, monkeypatch):
     import time
+    monkeypatch.setattr(players, "HALF_DAYS", 5.0)   # same fixture calibration as above
 
     from vectiq.collector import Collector
     from vectiq.notify.session import Session
@@ -62,3 +64,14 @@ def test_collector_flat_tilts_stake_by_players(tmp_path):
     assert up * 1000 > base * 1.3 and "pocos puntos" in note_up
     assert down * 1000 < base * 0.8 and "más puntos" in note_dn
     assert abs(c._flat(0.01, "", "Desconocido vs Otro")[0] * 1000 - base) <= 1.0      # unseen players: neutral (within rounding)
+
+
+def test_default_memory_is_15_days_and_longer_memory_keeps_old_matches(monkeypatch):
+    assert players.HALF_DAYS == 15.0                                   # 2 Dec re-test: 5 d was mostly noise
+    old = [("X", "Y", -30.0, 19980.0 + i / 100.0) for i in range(200)]    # 36 days old, X/Y finish far below the market
+    rest = _rows()
+    out = {}
+    for h in (5.0, 15.0):
+        monkeypatch.setattr(players, "HALF_DAYS", h)
+        r = Ratings(); r.fit(rest + old, now_days=20016.0); out[h] = r.theta["X"]
+    assert out[15.0] < out[5.0] < 0.0                                  # the 15-day memory still feels the old evidence more

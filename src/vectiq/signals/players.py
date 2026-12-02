@@ -5,20 +5,28 @@ market's expected total, others above. Ridge model on past matches only:
 
     (final total - market centre after set 1) = mu + theta[a] + theta[b] + noise
 
-* Fit on matches already finished, weights halve every 5 days (HALF_DAYS), ridge strength LAM = 250 (tuned only on 5-11 Nov).
+* Fit on matches already finished, weights halve every HALF_DAYS = 15 days, ridge strength LAM = 250 (tuned only on 5-11 Nov).
 * z = (theta[a] + theta[b]) / sd. Low-scoring players (z < 0) are worth MORE Under edge: mult = clip(1 - C*z, LO, HI),
   re-centred so the average multiplier is 1 (same total exposure; the tilt only moves stake between alerts).
 * Out of sample (1,485 real ST3+ST5 alerts): ROI +16.0 % -> +19.3 %, uplift IC95 [+1.1, +5.5] pts, permutation p~0.02,
   logloss 0.6868 -> 0.6852. The tilt never decides whether to alert: it only scales the stake of alerts that already pass.
+
+Re-test of 2 Dec (7,043 real Under alerts since 4 Nov, 4,358 out of sample over 15 days, equal capital vs the flat stake with the
+same-game cap): the tilt is confirmed (+80 u over flat). Memory was the weak spot: with ~40 days of history a 5-day half-life is
+mostly noise. Half-life 15 d vs 5 d: +16.6 u, IC95 by days [+3.7, +29.7], better on 10/15 days, worst drawdown -14.3 -> ~-13.5, positive
+in both halves of the window and with both residual definitions (centre at set 1 or pre-match); plateau for 10-45 d (10 d: +13.7 u,
+12/15 days). The tilt strength C was left at 0.52: raising it only adds profit and drawdown together (leverage, not skill).
 """
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 
 import numpy as np
 
-LAM, HALF_DAYS = 250.0, 5.0
+LAM = 250.0
+HALF_DAYS = float(os.environ.get("VECTIQ_PLAYER_HALF", "15"))   # 5 until 2 Dec; see the 2 Dec re-test below
 C, LO, HI, Z_CLIP = 0.52, 0.4, 1.6, 3.0
 MIN_MATCHES = 400                       # below this the ratings are not trusted: multiplier 1.0
 REFIT_S = 3600.0
