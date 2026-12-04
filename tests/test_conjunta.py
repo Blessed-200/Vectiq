@@ -94,13 +94,13 @@ def test_guard_pauses_on_bad_rolling_roi_and_on_a_bad_day():
     now_s = 1_700_000_000.0
     ts = int(now_s * 1000) - 3600_000
     assert conjunta.guard(db, now_s) == (True, "")
-    for i in range(conjunta.KILL_WINDOW):                       # 100 settled alerts, 30 wins at 2.1: ROI = 30*1.1/100 - 0.7 = -0.37
-        bid = _bet(db, "R7", gid=100 + i, ts=ts - i, result="W" if i < 30 else "L")
+    for i in range(conjunta.KILL_WINDOW):                       # a full window of settled alerts, 30 % wins at 2.1: ROI = -0.37
+        bid = _bet(db, "R7", gid=100 + i, ts=ts - i, result="W" if i % 10 < 3 else "L")
         conjunta.mark(db, _row(db, bid), 2, "sent", 0.004)
     ok, why = conjunta.guard(db, now_s)
-    assert not ok and "100" in why
+    assert not ok and str(conjunta.KILL_WINDOW) in why
     db2 = _shadow_db()
-    for i in range(20):                                          # 20 losses x 0.4 % x weight ~1 = -8 % of the bank today
+    for i in range(40):                                          # 40 losses x 0.4 % x weight ~1 = -16 % of the bank today
         bid = _bet(db2, "R4", gid=i, ts=ts + i, result="L")
         conjunta.mark(db2, _row(db2, bid), 2, "sent", 0.004)
     ok, why = conjunta.guard(db2, now_s)

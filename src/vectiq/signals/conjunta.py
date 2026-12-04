@@ -19,8 +19,8 @@ Policy (frozen 3 Dec, do not retune on forward data; formal review 4 Dec):
   * the real alerts (ST3/ST5/ST0) are untouched.
 Risk (30-day block bootstrap with the "prudent" haircut: rules -32 % ROI and -3 points per bet, real alerts -3 points):
   trio alone: median drawdown 13.7 %, 5 % tail 16.9 %, 30-day gain 924 (additive %-of-bank units, theoretical);
-  trio + conjunta at 0.4 %: median 15.0 %, tail 16.7 %, gain 1,486 (+61 %). Pause rules below: 100-alert ROI < -5 %
-  (about -3 sigma from the expected +25 %) or a day loss above 6 % of the bank.
+  trio + conjunta at 0.4 %: median 15.0 %, tail 16.7 %, gain 1,486 (+61 %). Pause rules below: 500-alert ROI < -5 % or a
+  day loss above 10 % of the bank (calibrated by simulation, not by a sigma rule of thumb).
 Everything is paper-tracked in the ``conj`` table of sombra.sqlite; results come from the shadow bet itself.
 """
 from __future__ import annotations
@@ -34,8 +34,12 @@ BASE_PCT = float(os.environ.get("VECTIQ_STC_PCT", "0.004"))      # share of the 
 MIN_C = int(os.environ.get("VECTIQ_STC_MIN_C", "2"))
 WINDOW_MS = 60_000                 # a strategy that fired up to a minute after the bet still counts (same snapshot)
 FRESH_MS = 150_000                 # a shadow bet older than this when we get to it is not alerted (stale price)
-KILL_WINDOW, KILL_ROI = 100, -0.05
-DAY_STOP = 0.06                    # of the bank, per Cuba day (10:00 UTC -> 10:00 UTC)
+# Pause thresholds CALIBRATED on 3 Dec (block bootstrap of the alert stream in 6 h blocks, 30 days, see docs/SOMBRA.md): a first draft
+# (100 alerts < -5 %, day -6 %) tripped in 100 % of the simulated months even with a real +20 % edge because the alerts are clustered.
+# 500 alerts < -5 %: false pause 0 % at +20 % edge, 33 % at +10 %; stops a zero edge in a median ~760 alerts (~3 days).
+# Day loss 10 % of the bank: false pause <= 1 % a day at +10..20 % edge, 6 % at zero edge, 28 % at -10 % edge.
+KILL_WINDOW, KILL_ROI = 500, -0.05
+DAY_STOP = 0.10                    # of the bank, per Cuba day (10:00 UTC -> 10:00 UTC)
 REAL_KINDS = {"bet": "st3", "st5": "st5", "st0": "st0"}          # alerts.kind -> ledger name
 
 SCHEMA = ("CREATE TABLE IF NOT EXISTS conj(bet_id INTEGER PRIMARY KEY, ts_ms INTEGER, game_id INTEGER, rule TEXT, c INTEGER, "
@@ -106,7 +110,7 @@ def mark(sdb: sqlite3.Connection, bet: dict, c: int, status: str, pct: float = 0
 
 
 def guard(sdb: sqlite3.Connection, now_s: float) -> tuple[bool, str]:
-    """(alerts allowed?, reason): rolling ROI of the last 100 settled alerts, and the loss of the Cuba day in % of the bank."""
+    """(alerts allowed?, reason): rolling ROI of the last KILL_WINDOW settled alerts, and the loss of the Cuba day in % of the bank."""
     rows = sdb.execute("SELECT b.pnl, b.stake FROM conj c JOIN bets b ON b.id=c.bet_id WHERE c.status='sent' AND b.result IN ('W','L') "
                        "ORDER BY b.ts_ms DESC LIMIT ?", (KILL_WINDOW,)).fetchall()
     if len(rows) >= KILL_WINDOW:
