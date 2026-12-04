@@ -12,14 +12,15 @@ Weights = ROI at c>=2 shrunk toward the pooled mean with n/(n+55), normalised to
 (weights fitted on the first 4.6 days only gave the same result out of sample: incremental ROI +25.6 % vs +21.5 % flat).
 
 Policy (frozen 3 Dec, do not retune on forward data; formal review 4 Dec):
-  * every shadow bet with c >= 2 at the moment it opens is alerted, one alert per rule bet (a match can carry several);
-  * stake = BASE_PCT x weight[rule] of the bank (0.4 % x 0.52..1.47), no player tilt and no repeat-match cap (the
+  * every shadow bet with c >= 2 at the moment it opens is alerted; the ones that qualify together on the same match and
+    side are sent as ONE alert (heaviest rule's line and price, summed stake): same gain and drawdown, 142 alerts a day;
+  * stake = BASE_PCT x weight[rule] of the bank (0.4 % x 0.52..1.47) summed over the rules of the alert, no player tilt and no repeat-match cap (the
     simulation that sized it had neither), but the portfolio brake still applies;
   * lone rule signals (c=1) are NOT alerted: they stay in the shadow book;
   * the real alerts (ST3/ST5/ST0) are untouched.
 Risk (30-day block bootstrap with the "prudent" haircut: rules -32 % ROI and -3 points per bet, real alerts -3 points):
   trio alone: median drawdown 13.7 %, 5 % tail 16.9 %, 30-day gain 924 (additive %-of-bank units, theoretical);
-  trio + conjunta at 0.4 %: median 15.0 %, tail 16.7 %, gain 1,486 (+61 %). Pause rules below: 500-alert ROI < -5 % or a
+  trio + conjunta at 0.4 %: median 15.0 %, tail 16.7 %, gain 1,486 (+61 %). Pause rules below: 300-alert ROI < -5 % or a
   day loss above 10 % of the bank (calibrated by simulation, not by a sigma rule of thumb).
 Everything is paper-tracked in the ``conj`` table of sombra.sqlite; results come from the shadow bet itself.
 """
@@ -36,9 +37,10 @@ WINDOW_MS = 60_000                 # a strategy that fired up to a minute after 
 FRESH_MS = 150_000                 # a shadow bet older than this when we get to it is not alerted (stale price)
 # Pause thresholds CALIBRATED on 3 Dec (block bootstrap of the alert stream in 6 h blocks, 30 days, see docs/SOMBRA.md): a first draft
 # (100 alerts < -5 %, day -6 %) tripped in 100 % of the simulated months even with a real +20 % edge because the alerts are clustered.
-# 500 alerts < -5 %: false pause 0 % at +20 % edge, 33 % at +10 %; stops a zero edge in a median ~760 alerts (~3 days).
+# With the one-alert-per-match grouping (~142 alerts a day): 300 alerts < -5 %: false pause 0 % at +20 % edge, 26 % at +10 %;
+# stops a zero edge in a median ~520 alerts (~3.7 days).
 # Day loss 10 % of the bank: false pause <= 1 % a day at +10..20 % edge, 6 % at zero edge, 28 % at -10 % edge.
-KILL_WINDOW, KILL_ROI = 500, -0.05
+KILL_WINDOW, KILL_ROI = 300, -0.05
 DAY_STOP = 0.10                    # of the bank, per Cuba day (10:00 UTC -> 10:00 UTC)
 REAL_KINDS = {"bet": "st3", "st5": "st5", "st0": "st0"}          # alerts.kind -> ledger name
 
@@ -101,6 +103,21 @@ def fresh_bets(sdb: sqlite3.Connection, gid: int, now_ms: int) -> list[dict]:
     cur = sdb.execute("SELECT id,rule,ts_ms,game_id,players,league,side,line,price FROM bets WHERE game_id=? AND id NOT IN (SELECT bet_id FROM conj)", (gid,))
     cols = ("id", "rule", "ts_ms", "game_id", "players", "league", "side", "line", "price")
     return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
+def group_alerts(items: list[tuple[dict, int, list[str]]]) -> list[dict]:
+    """Bets that qualify in the same look (same match, same side) become ONE alert: the heaviest rule's line and price,
+    the sum of the rules' stakes (tested 3 Dec: same gain and drawdown as one alert per rule, 142 instead of 247 alerts a day).
+    items: (bet, c, names).  Returns dicts: rep (bet), members (all bets), c, names, pct."""
+    by: dict[str, list[tuple[dict, int, list[str]]]] = {}
+    for it in items:
+        by.setdefault(it[0]["side"], []).append(it)
+    out = []
+    for side, g in by.items():
+        rep = max(g, key=lambda it: (WEIGHTS.get(it[0]["rule"], 0.0), -it[0]["id"]))
+        out.append({"rep": rep[0], "members": [it[0] for it in g], "c": max(it[1] for it in g), "names": rep[2],
+                    "pct": sum(pct_for(it[0]["rule"]) for it in g)})
+    return out
 
 
 def mark(sdb: sqlite3.Connection, bet: dict, c: int, status: str, pct: float = 0.0, message_id: int | None = None) -> None:

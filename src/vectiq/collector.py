@@ -968,26 +968,30 @@ class Collector:
             real = {"st3": self.st3.db, "st5": self.st5.db if self.st5 is not None else None, "st0": self.st0.db if self.st0 is not None else None}
             now_ms = int(now_s * 1000)
             for gid, s in q.items():
-                for bet in conjunta.fresh_bets(sdb, gid, now_ms):
-                    try:
-                        self._stc_one(s, bet, now_s, now_ms, sdb, real)
-                    except Exception:  # noqa: BLE001 - one broken alert must not stop the others
-                        log.warning("stc alert failed", exc_info=True)
+                try:
+                    self._stc_game(s, gid, now_s, now_ms, sdb, real)
+                except Exception:  # noqa: BLE001 - one broken alert must not stop the others
+                    log.warning("stc alert failed", exc_info=True)
         except Exception:  # noqa: BLE001 - a shadow-derived alert must never stop collection
             log.warning("stc failed", exc_info=True)
 
-    def _stc_one(self, s: MatchState, bet: dict, now_s: float, now_ms: int, sdb, real: dict) -> None:
-        if now_ms - bet["ts_ms"] > conjunta.FRESH_MS:
-            conjunta.mark(sdb, bet, 0, "stale")                 # opened before this run looked at it: the price is old
-            return
-        c, names = conjunta.confluence(sdb, bet, real, self.st3.db)
-        pct = conjunta.pct_for(bet["rule"])
-        if c < conjunta.MIN_C or pct <= 0:
-            conjunta.mark(sdb, bet, c, "solo" if pct > 0 else "noweight")
+    def _stc_game(self, s: MatchState, gid: int, now_s: float, now_ms: int, sdb, real: dict) -> None:
+        qual = []
+        for bet in conjunta.fresh_bets(sdb, gid, now_ms):
+            if now_ms - bet["ts_ms"] > conjunta.FRESH_MS:
+                conjunta.mark(sdb, bet, 0, "stale")             # opened before this run looked at it: the price is old
+                continue
+            c, names = conjunta.confluence(sdb, bet, real, self.st3.db)
+            if c < conjunta.MIN_C or conjunta.pct_for(bet["rule"]) <= 0:
+                conjunta.mark(sdb, bet, c, "solo" if conjunta.pct_for(bet["rule"]) > 0 else "noweight")
+                continue
+            qual.append((bet, c, names))
+        if not qual:
             return
         ok, why = conjunta.guard(sdb, now_s)
         if not ok:
-            conjunta.mark(sdb, bet, c, "pause")
+            for bet, c, _n in qual:
+                conjunta.mark(sdb, bet, c, "pause")
             if self._norm(why) != self._norm(self._stc_pause):
                 self._stc_pause = why
                 self._tell(f"<b>CONJUNTA · EN PAUSA</b>\n{why}.\nSigue registrando en papel; no apuestes dinero real hasta revisar.")
@@ -995,18 +999,25 @@ class Collector:
         if self._stc_pause:
             self._stc_pause = ""
             self.notify_alert("<b>CONJUNTA · REANUDADA</b>\nLos controles de riesgo vuelven a estar en orden.", None)
-        frac, note = self._flat(pct, "", "", pct=pct, gid=None)     # no player tilt, no repeat-match cap: what the study sized
-        if frac <= 0:
-            conjunta.mark(sdb, bet, c, "nostake")
-            return
-        kind = conjunta.kind_of(bet["id"])
-        url = masters.match_url(s)
-        al = dict(bet, c=c, names=names, min_price=round(bet["price"] - 0.05, 2))
-        mid = self._chan_alert(telegram.format_stc(al, self._bank(), frac, url, note=note), telegram.exec_buttons(bet["game_id"]))
-        self._fan(kind, bet["game_id"], bet["ts_ms"], "", pct, lambda b, f, n: telegram.format_stc(al, b, f, url, note=n), repeat=False)
-        bankroll.record_quote(self.st3.db, bet["game_id"], kind, bet["ts_ms"], round(self._bank() * frac, 2))
-        conjunta.mark(sdb, bet, c, "sent", pct, mid)
-        log.info("stc alert %s %s %s %s @%s c=%d (%s)", bet["players"], bet["rule"], bet["side"], bet["line"], bet["price"], c, "+".join(names))
+        for g in conjunta.group_alerts(qual):
+            bet, pct = g["rep"], g["pct"]
+            frac, note = self._flat(pct, "", "", pct=pct, gid=None)     # no player tilt, no repeat-match cap: what the study sized
+            if frac <= 0:
+                for m in g["members"]:
+                    conjunta.mark(sdb, m, g["c"], "nostake")
+                continue
+            kind = conjunta.kind_of(bet["id"])
+            url = masters.match_url(s)
+            al = dict(bet, c=g["c"], names=g["names"], min_price=round(bet["price"] - 0.05, 2))
+            mid = self._chan_alert(telegram.format_stc(al, self._bank(), frac, url, note=note), telegram.exec_buttons(bet["game_id"]))
+            self._fan(kind, bet["game_id"], bet["ts_ms"], "", pct, lambda b, f, n, al=al: telegram.format_stc(al, b, f, url, note=n), repeat=False)
+            bankroll.record_quote(self.st3.db, bet["game_id"], kind, bet["ts_ms"], round(self._bank() * frac, 2))
+            for m in g["members"]:
+                if m["id"] == bet["id"]:
+                    conjunta.mark(sdb, m, g["c"], "sent", pct, mid)
+                else:
+                    conjunta.mark(sdb, m, g["c"], "grouped", 0.0, mid)
+            log.info("stc alert %s %s %s %s @%s c=%d pct=%.4f (%s)", bet["players"], bet["rule"], bet["side"], bet["line"], bet["price"], g["c"], pct, "+".join(g["names"]))
 
     def _sombra_final(self, gid: int) -> None:
         if self.sombra is None:

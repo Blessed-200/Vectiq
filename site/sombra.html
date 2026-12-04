@@ -70,7 +70,7 @@ input[type=number]{width:84px;border:1px solid var(--line);background:var(--card
 <div class="card"><h2>Conjunta · alertas enviadas <span class="pill" id="cpill"></span></h2>
   <div class="kpis" id="ckpi"></div>
   <div class="scroll" style="margin-top:10px"><table id="ctbl"></table></div>
-  <div class="note">La conjunta avisa solo cuando una regla coincide con otra estrategia (ST3, ST5, ST0 u otra regla) en el mismo partido y lado. Una regla sola no avisa. Stake: 0,4 % de la banca × peso de la regla. «% banca» suma stake × resultado de cada alerta (referencia teórica: todas jugadas a cuota registrada). Empezó el 03/12; las cifras anteriores a esa fecha no existen.</div>
+  <div class="note">La conjunta avisa solo cuando una regla coincide con otra estrategia (ST3, ST5, ST0 u otra regla) en el mismo partido y lado. Una regla sola no avisa. Si varias reglas cumplen a la vez en el mismo partido y lado, van juntas en UNA sola alerta (la apuesta de la regla de mayor peso, stake = 0,4 % × suma de sus pesos). Color 🟤 en Telegram. «% banca» suma stake × resultado de cada alerta (referencia teórica: todas jugadas a cuota registrada). Empezó el 03/12; las cifras anteriores a esa fecha no existen.</div>
 </div>
 
 <div class="card"><h2>Resumen por regla <span class="pill" id="totpill"></span></h2>
@@ -121,7 +121,7 @@ function renderConj(){
   const grp=(f,keys)=>keys.map(k=>{const x=s.filter(b=>f(b)===k.v);const m=x.length;return `<tr><td>${k.l}</td><td>${m}</td>`+(m?`<td>${(x.filter(b=>b.u>0).length/m*100).toFixed(0)}%</td><td class="${cls(x.reduce((a,b)=>a+b.u,0))}">${pc(x.reduce((a,b)=>a+b.u,0)/m)}</td><td>${fmt(x.reduce((a,b)=>a+b.pct*b.u,0)*100,2)}%</td>`:"<td>–</td><td>–</td><td>–</td>")+"</tr>"}).join("");
   $("#ctbl").innerHTML="<tr><th>Por nº de señales</th><th>Alertas</th><th>Acierto</th><th>ROI</th><th>% banca</th></tr>"+
     grp(b=>Math.min(b.c,4),[{v:2,l:"2 señales"},{v:3,l:"3 señales"},{v:4,l:"4 o más"}])+
-    "<tr><th>Por regla</th><th></th><th></th><th></th><th></th></tr>"+grp(b=>b.rule,DOC.rules.map((r,i)=>({v:i,l:r.id})).filter(k=>s.some(b=>b.rule===k.v)));
+    "<tr><th>Por regla principal</th><th></th><th></th><th></th><th></th></tr>"+grp(b=>b.rule,DOC.rules.map((r,i)=>({v:i,l:r.id})).filter(k=>s.some(b=>b.rule===k.v)));
 }
 function render(){
   renderConj();

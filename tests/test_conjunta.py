@@ -138,7 +138,8 @@ def test_message_head():
     al = dict(id=1, rule="R4", ts_ms=NOW * 1000, game_id=1, players="Norbert Plachta vs Piotr Stepinski", league="Masters. Russia",
               side="under", line=100.5, price=2.25, c=3, names=["R4", "R7", "ST0"], min_price=2.20)
     txt = telegram.format_stc(al, 100.0, 0.005, "https://x")
-    assert "CONJUNTA" in txt and "3 señales" in txt and "MENOS DE 100.5 @ 2.25" in txt and "(mín 2.20)" in txt and "R4 + R7 + ST0" in txt
+    assert "🟤" in txt and "🟡" not in txt                       # yellow is the PREPÁRATE alert
+    assert "CONJUNTA · R4" in txt and "Coinciden (3)" in txt and "MENOS DE 100.5 @ 2.25" in txt and "(mín 2.20)" in txt and "R4 + R7 + ST0" in txt
     assert "MÁS DE" in telegram.format_stc(dict(al, side="over"), 100.0, 0.005, "https://x")
 
 
@@ -167,11 +168,15 @@ def test_end_to_end_a_rule_backed_by_st0_is_alerted_to_the_private_user_and_reco
     col._sombra_obs(s, "item")
     col._stc_run(NOW)
     rows = sb.db.execute("SELECT rule,c,status,pct FROM conj ORDER BY bet_id").fetchall()
-    assert rows and all((r[2] == "sent") == (r[1] >= 2) for r in rows)      # backed (c>=2) = alerted; alone = silent
+    assert rows and all((r[2] in ("sent", "grouped")) == (r[1] >= 2) for r in rows)      # backed (c>=2) = alerted; alone = silent
     sent_rows = [r for r in rows if r[2] == "sent"]
-    assert any(r[0] == "R4" for r in sent_rows)
+    grouped = [r for r in rows if r[2] == "grouped"]
+    sides = {r[0]: r[1] for r in sb.db.execute("SELECT c.bet_id,b.side FROM conj c JOIN bets b ON b.id=c.bet_id WHERE c.status IN ('sent','grouped')")}
+    assert len(sent_rows) == len({v for v in sides.values()}) and grouped          # ONE alert per side; the other rules ride in it
+    expected = sum(conjunta.pct_for(r[0]) for r in rows if r[2] in ("sent", "grouped"))
+    assert abs(sum(r[3] for r in sent_rows) - expected) < 1e-12                     # the alert carries the summed stake
     stc_msgs = [t for cid, t in priv if "CONJUNTA" in t]
-    assert len(stc_msgs) == len(sent_rows) and "ST0" in stc_msgs[0]
+    assert len(stc_msgs) == len(sent_rows) and "ST0" in stc_msgs[0] and "🟤" in stc_msgs[0]
     quoted = {r[0] for r in col.st3.db.execute("SELECT kind FROM quoted")}
     assert {conjunta.kind_of(b) for (b,) in sb.db.execute("SELECT bet_id FROM conj WHERE status='sent'")} <= quoted
     n = len(sent_rows)
@@ -191,10 +196,10 @@ def test_a_lone_rule_is_not_alerted(tmp_path):
     col._stc_run(NOW)
     st = {r[0]: r[1] for r in sb.db.execute("SELECT rule,status FROM conj")}
     # rules are backed by each other when several fire together; the ones that fired alone are 'solo' and silent
-    assert all(v in ("sent", "solo") for v in st.values())
+    assert all(v in ("sent", "grouped", "solo") for v in st.values())
     for rule, status in st.items():
         c = sb.db.execute("SELECT c FROM conj WHERE rule=?", (rule,)).fetchone()[0]
-        assert (status == "sent") == (c >= 2)
+        assert (status in ("sent", "grouped")) == (c >= 2)
 
 
 def test_off_switch_and_missing_alert_flag_send_nothing(tmp_path, monkeypatch):
@@ -237,3 +242,11 @@ def test_a_broken_conjunta_never_stops_the_collector(tmp_path):
     col._sombra_obs(s, "item")
     sb.db.execute("DROP TABLE bets")                             # break the shadow book under it
     col._stc_run(NOW)                                            # must not raise
+
+
+def test_group_alerts_one_per_side_heaviest_rule_leads_and_stakes_add():
+    b = lambda i, rule, side: dict(id=i, rule=rule, side=side)  # noqa: E731
+    out = conjunta.group_alerts([(b(1, "R12", "under"), 2, ["R12", "ST0"]), (b(2, "R1", "under"), 3, ["R1", "R12", "ST0"]), (b(3, "R7", "over"), 2, ["R7", "ST3"])])
+    by = {o["rep"]["side"]: o for o in out}
+    assert len(out) == 2 and by["under"]["rep"]["rule"] == "R1" and by["under"]["c"] == 3
+    assert abs(by["under"]["pct"] - (conjunta.pct_for("R1") + conjunta.pct_for("R12"))) < 1e-12 and len(by["under"]["members"]) == 2

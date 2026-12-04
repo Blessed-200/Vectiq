@@ -236,12 +236,12 @@ def format_stc(al: dict, bankroll: float, stake_frac: float, url: str, *, note: 
     """Conjunta alert: a shadow rule backed by at least one more strategy on the same match and side."""
     word = "MENOS" if al["side"] == "under" else "MÁS"
     return _tail([
-        f"🟡 <b>CONJUNTA · {al['c']} señales</b> · {html.escape(_liga(al['league']))}",
+        f"🟤 <b>CONJUNTA · {html.escape(al['rule'])}</b> · {html.escape(_liga(al['league']))}",
         _names(al["players"]),
         f"<b>{word} DE {al['line']:g} @ {al['price']:.2f}</b> (mín {al['min_price']:.2f})",
         f"💵 <b>${bankroll * stake_frac:,.2f}</b> · {stake_frac * 100:.1f} %",
         _SEP,
-        f"Coinciden: {' + '.join(al['names'])} · {cuba_clock(al['ts_ms'] / 1000)} Cuba",
+        f"Coinciden ({al['c']}): {' + '.join(al['names'])} · {cuba_clock(al['ts_ms'] / 1000)} Cuba",
     ], note, url)
 
 
