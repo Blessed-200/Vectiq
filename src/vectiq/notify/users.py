@@ -20,7 +20,7 @@ from vectiq.notify import bankroll
 from vectiq.notify.session import parse_amount
 
 MIN_STAKE, MAX_STAKE, STEP = 0.30, 3000.0, 0.10
-KEEP_QUOTES = 2000
+KEEP_QUOTES = 5000     # conjunta adds ~150-250 alerts a day: 5000 keeps ~7 days of quotes so the bank arithmetic does not lose settled results
 HELP = ("<b>VECTIQ</b>\n/banca 30 · tu saldo real en USDT\n/estado · tu banca y tu stake\n"
         "/pausa · dejar de recibir alertas · /reanudar · volver a recibirlas")
 
@@ -93,8 +93,7 @@ class Users:
         for gid, kind, ts, stake in u.get("q", []):
             if ts <= since or gid in skip:
                 continue
-            db = dbs.get(kind)
-            r = bankroll._result(db, gid) if db is not None else None
+            r = bankroll.result_of(dbs.get(kind), gid, kind, dbs.get("stc"))
             if r is not None:
                 b += stake * r
         return max(b, 0.0)

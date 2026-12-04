@@ -57,14 +57,20 @@ input[type=number]{width:84px;border:1px solid var(--line);background:var(--card
 <body>
 <div class="wrap">
 <header>
-  <div><h1>VECTIQ</h1><div class="sub">Individuales (sombra) · cada regla por separado · solo papel, sin Telegram</div></div>
+  <div><h1>VECTIQ</h1><div class="sub">Individuales (sombra) · cada regla por separado en papel · la conjunta sí avisa por Telegram</div></div>
   <div class="clock"><a class="back" href="./">← Panel combinada (ST3 + ST5 + ST0)</a><br>datos <span id="gen">--</span></div>
 </header>
 
 <div class="card">
-  <div class="note" style="margin:0 0 10px">Aquí no se apuesta dinero ni se manda nada a Telegram. Cada regla registra, por su cuenta, la apuesta que habría hecho con la <b>cuota real</b> del momento (1 u por apuesta, una por partido). Sirve para ver cuál se mantiene en la práctica antes de darle dinero. No se mezcla con la combinada.</div>
+  <div class="note" style="margin:0 0 10px">Cada regla por separado no apuesta dinero ni manda nada a Telegram (solo la conjunta, primer cuadro, avisa cuando hay coincidencia). Cada regla registra, por su cuenta, la apuesta que habría hecho con la <b>cuota real</b> del momento (1 u por apuesta, una por partido). Sirve para ver cuál se mantiene en la práctica antes de darle dinero. No se mezcla con la combinada.</div>
   <div class="chips" id="chips"></div>
   <div class="chips"><span class="rng" id="rng" style="margin-left:0"></span></div>
+</div>
+
+<div class="card"><h2>Conjunta · alertas enviadas <span class="pill" id="cpill"></span></h2>
+  <div class="kpis" id="ckpi"></div>
+  <div class="scroll" style="margin-top:10px"><table id="ctbl"></table></div>
+  <div class="note">La conjunta avisa solo cuando una regla coincide con otra estrategia (ST3, ST5, ST0 u otra regla) en el mismo partido y lado. Una regla sola no avisa. Stake: 0,4 % de la banca × peso de la regla. «% banca» suma stake × resultado de cada alerta (referencia teórica: todas jugadas a cuota registrada). Empezó el 03/12; las cifras anteriores a esa fecha no existen.</div>
 </div>
 
 <div class="card"><h2>Resumen por regla <span class="pill" id="totpill"></span></h2>
@@ -88,6 +94,7 @@ const hm=ts=>{const d=cd(ts);return p2(d.getUTCHours())+":"+p2(d.getUTCMinutes()
 const dm=ts=>{const d=cd(ts);return p2(d.getUTCDate())+"/"+p2(d.getUTCMonth()+1)};
 const dayKey=ts=>Math.floor((ts+OFF-6*H)/D), dayStart=k=>k*D+6*H-OFF;
 fetch("data/sombra.json",{cache:"no-store"}).then(r=>r.json()).then(d=>{DOC=d;OFF=d.cuba_utc*H;
+  DOC.conj=(d.conj||[]).map(r=>({t:r[0],rule:r[1],u:r[2],price:r[3],line:r[4],side:r[5],gid:r[6],pl:r[7],lg:r[8],c:r[9],pct:r[10]}));
   DOC.bets=d.bets.map(r=>({t:r[0],rule:r[1],u:r[2],price:r[3],line:r[4],side:r[5],gid:r[6],pl:r[7],lg:r[8],k:r[9]}));init();})
  .catch(e=>{document.body.insertAdjacentHTML("beforeend",'<div class="card">No se pudieron cargar los datos ('+e+').</div>')});
 function init(){
@@ -103,7 +110,21 @@ function stats(bs){const s=bs.filter(b=>b.u!=null);const n=s.length;if(!n)return
   let cur=0,mxL=0,cum=0,pk=0,dd=0,pr=0;for(const b of s){if(b.u<=0)cur++,mxL=Math.max(mxL,cur);else cur=0;cum+=b.u;pk=Math.max(pk,cum);dd=Math.max(dd,pk-cum);pr+=b.price}
   return{n,w,net,roi,ci,mxL,dd,acc:w/n,price:pr/n,open:bs.length-n}}
 function inRange(b){return !RANGE||(b.t>=RANGE[0]&&b.t<RANGE[1])}
+function renderConj(){
+  const cs=(DOC.conj||[]).filter(inRange), s=cs.filter(b=>b.u!=null), n=s.length;
+  $("#cpill").textContent=cs.length?`${cs.length} alertas · ${cs.length-n} abiertas`:"sin alertas aún";
+  if(!n){$("#ckpi").innerHTML="";$("#ctbl").innerHTML="";return}
+  const w=s.filter(b=>b.u>0).length, roi=s.reduce((a,b)=>a+b.u,0)/n, g=s.reduce((a,b)=>a+b.pct*b.u,0)*100;
+  let cum=0,pk=0,dd=0;for(const b of s){cum+=b.pct*b.u*100;pk=Math.max(pk,cum);dd=Math.max(dd,pk-cum)}
+  const K=(v,l,sub,c)=>`<div class="k"><div class="v ${c||""}">${v}</div><div class="l">${l}</div>${sub?`<div class="s">${sub}</div>`:""}</div>`;
+  $("#ckpi").innerHTML=K(n,"Liquidadas",cs.length-n+" abiertas")+K((w/n*100).toFixed(0)+"%","Acierto")+K(pc(roi),"ROI por alerta","1 u por alerta",cls(roi))+K(fmt(g,1)+"%","Ganancia % banca","caída "+dd.toFixed(1)+"%",cls(g));
+  const grp=(f,keys)=>keys.map(k=>{const x=s.filter(b=>f(b)===k.v);const m=x.length;return `<tr><td>${k.l}</td><td>${m}</td>`+(m?`<td>${(x.filter(b=>b.u>0).length/m*100).toFixed(0)}%</td><td class="${cls(x.reduce((a,b)=>a+b.u,0))}">${pc(x.reduce((a,b)=>a+b.u,0)/m)}</td><td>${fmt(x.reduce((a,b)=>a+b.pct*b.u,0)*100,2)}%</td>`:"<td>–</td><td>–</td><td>–</td>")+"</tr>"}).join("");
+  $("#ctbl").innerHTML="<tr><th>Por nº de señales</th><th>Alertas</th><th>Acierto</th><th>ROI</th><th>% banca</th></tr>"+
+    grp(b=>Math.min(b.c,4),[{v:2,l:"2 señales"},{v:3,l:"3 señales"},{v:4,l:"4 o más"}])+
+    "<tr><th>Por regla</th><th></th><th></th><th></th><th></th></tr>"+grp(b=>b.rule,DOC.rules.map((r,i)=>({v:i,l:r.id})).filter(k=>s.some(b=>b.rule===k.v)));
+}
 function render(){
+  renderConj();
   [...$("#chips").children].forEach((c,i)=>c.classList.toggle("on",i===SEL));
   const bs=DOC.bets.filter(inRange); $("#rng").textContent=bs.length?`${dm(bs[0].t)} ${hm(bs[0].t)} → ${dm(bs.at(-1).t)} ${hm(bs.at(-1).t)} (Cuba)`:"sin apuestas en este período";
   const rows=DOC.rules.map((r,i)=>({r,i,s:stats(bs.filter(b=>b.rule===i))}));

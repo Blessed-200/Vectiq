@@ -232,6 +232,19 @@ def format_st0(al, bankroll: float, stake_frac: float, url: str, *, note: str = 
     ], note, url)
 
 
+def format_stc(al: dict, bankroll: float, stake_frac: float, url: str, *, note: str = "") -> str:
+    """Conjunta alert: a shadow rule backed by at least one more strategy on the same match and side."""
+    word = "MENOS" if al["side"] == "under" else "MÁS"
+    return _tail([
+        f"🟡 <b>CONJUNTA · {al['c']} señales</b> · {html.escape(_liga(al['league']))}",
+        _names(al["players"]),
+        f"<b>{word} DE {al['line']:g} @ {al['price']:.2f}</b> (mín {al['min_price']:.2f})",
+        f"💵 <b>${bankroll * stake_frac:,.2f}</b> · {stake_frac * 100:.1f} %",
+        _SEP,
+        f"Coinciden: {' + '.join(al['names'])} · {cuba_clock(al['ts_ms'] / 1000)} Cuba",
+    ], note, url)
+
+
 def format_pre(pick, bankroll: float, stake_frac: float, start_s: float, *, note: str = "") -> str:
     """Pre-match bet alert, same four-line head."""
     sg = pick.signal

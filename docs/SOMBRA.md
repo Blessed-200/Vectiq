@@ -1,6 +1,6 @@
 # Sombra individual (R1, R2, R3, R4, R5, R7, R10, R12, R13, R37)
 
-**Qué es.** Diez reglas minadas en la investigación VQD, seguidas **cada una por separado** en papel, con la cuota real que ofrece la casa en el instante en que la regla se cumple. **Nunca envía nada a Telegram** y no toca ST3, ST5 ni ST0. Sirve para comprobar con cuota real si lo que se vio en la cinta se sostiene antes de poner dinero.
+**Qué es.** Diez reglas minadas en la investigación VQD, seguidas **cada una por separado** en papel, con la cuota real que ofrece la casa en el instante en que la regla se cumple. **Las reglas por separado nunca envían nada a Telegram** y no tocan ST3, ST5 ni ST0 (desde el 03/12 existe además la *conjunta*, abajo, que sí avisa cuando una regla coincide con otra estrategia). Sirve para comprobar con cuota real si lo que se vio en la cinta se sostiene antes de poner dinero.
 
 **Dónde se ve.** En la página, enlace «Individuales (sombra)» (`sombra.html`), separado de la sección combinada (que es solo ST3 + ST5 + ST0).
 
@@ -52,3 +52,38 @@ Solo lectura: no se cambió nada en vivo. La decisión formal sigue siendo el 04
 **Límites.** 5,6 días; reglas correlacionadas (no son 10 evidencias independientes); R2 (n 23) y R37 (n 31) y R1 (n 66) con muy poco volumen; el resultado absoluto de la simulación (todas las alertas a % plano de la banca) es teórico: no refleja topes de la casa, alertas no ejecutadas ni la banca real; solo sirven las comparaciones relativas.
 
 **Veredicto provisional.** Ninguna regla se descarta con estos datos. Más sólidas por volumen y estabilidad: R5, R7, R13, R3. Prometedoras pero con poco volumen o muy solapadas con las alertas: R1, R4, R2, R37, R10. La más floja: R12 (retención 0,66, la menor, y la que más empeora la caída). Decisión formal el 04/12 con el criterio ya escrito.
+
+
+## Revisión del 03/12 (6,3 días de sombra) y conjunta (`stc`)
+
+Libros del 03/12 14:16 UTC; 1.825 apuestas liquidadas, 0 incoherencias W/L; 28 anuladas (V) y 6 abiertas. Fases: «A» = 27/11 → 02/12 01:02 UTC (la revisión del 02/12) y «B» = lo que llegó después (ciego nuevo, ~1,5 días). Scripts: `tools/research/conjunta_03_12/`.
+
+**ROI por regla y fase (unitario).**
+
+| Regla | n | ROI todo | IC95 días | Conf. | Ciego 24 h | ROI A | ROI B (n) | Racha − obs / p95 | Caída u | Días + |
+|---|---|---|---|---|---|---|---|---|---|---|
+| R1 | 94 | +53,4 | 31…78 | 43,6 | 58,3 | 58,3 | +42,0 (28) | 3 / 5 | −3,8 | 7/7 |
+| R2 | 38 | +44,3 | 14…76 | 42,5 | 39,8 | 39,8 | +51,2 (15) | 4 / 5 | −4,0 | 6/7 |
+| R3 | 148 | +37,0 | 22…53 | 43,2 | 39,1 | 39,1 | +31,4 (41) | 4 / 7 | −6,8 | 7/7 |
+| R4 | 104 | +52,5 | 40…66 | 35,8 | 51,7 | 51,7 | +54,4 (29) | 3 / 5 | −4,8 | 7/7 |
+| R5 | 287 | +21,2 | 12…30 | 29,7 | 28,2 | 28,2 | **−1,4 (67)** | 6 / 9 | −7,8 | 6/7 |
+| R7 | 251 | +28,1 | 20…35 | 28,5 | 33,2 | 33,2 | +15,4 (71) | 6 / 8 | −7,9 | 7/8 |
+| R10 | 185 | +26,0 | 16…39 | 30,2 | 29,6 | 29,6 | +18,2 (59) | 5 / 8 | −6,0 | 7/7 |
+| R12 | 313 | +14,6 | 7…21 | 29,5 | 19,6 | 19,6 | **−1,3 (75)** | 8 / 10 | −8,7 | 6/7 |
+| R13 | 351 | +22,0 | 15…32 | 29,2 | 24,4 | 24,0 | +15,2 (79) | 5 / 9 | −9,2 | 8/8 |
+| R37 | 54 | +52,1 | 38…64 | 29,9 | 56,2 | 56,2 | +46,4 (23) | 3 / 5 | −3,0 | 7/7 |
+
+(Racha p95 = racha de pérdidas que se superaría solo el 5 % de las veces con ese acierto y ese n, por simulación.) Ninguna racha observada supera ese p95 (la de R12, 8 seguidas, es la más cercana). Ninguna regla ha tenido más de 1 día negativo en 7.
+
+**Lo que cambió en B.** R5 (−1,4 %) y R12 (−1,3 %) cayeron a cero; están bajo la mitad de su ROI de confirmación solo en B, no en el total (R5 +21,2 frente a 29,7; R12 +14,6 frente a 29,5). Fue un día malo general: el 02/12 ST3 +8 %, ST5 0 %, ST0 +20 %; ST5 real en B +1,1 % (antes +19). Las ligas débiles en B fueron Polonia (+1 %), Super League (−3 %) y España (−47 %, n 16); Rusia +27 %. Las etapas de R5/R12 con set 2 y 3 fueron las negativas. Con 1,5 días y 67-75 apuestas es ruido compatible, pero no lo ignoro: ambas reciben el peso más bajo en la conjunta y se revisan el 04/12 con el criterio de siempre.
+
+**Calibración.** El acierto supera al implícito de la cuota en todas las reglas en A (+9 a +27 puntos); en B persiste en todas salvo R5 (−0,6) y R12 (−1,1).
+
+**Solape con alertas reales y confluencia.** Apuestas de sombra con alerta real ya emitida: +32,0 % (1.278); sin alerta real en el partido: +17,5 % (519); incrementales (primera regla de cada partido sin alerta real): 281 partidos, +10,6 %. Dentro de las reglas, el ROI crece con el número de estrategias que coinciden (c = la propia apuesta + las otras estrategias, reales o reglas, en el mismo partido y lado hasta 60 s después): c=1 +6,3 % (n 266) | c=2 +24,2 (393) | c=3 +28,4 (381) | c=4 +36,1 (407) | c≥5 +37,1 (378). Por fase A/B: c=1 +7,7/+2,8; c=2 +27,0/+15,8; c=3 +30,2/+24,0; c≥4 +41/+22..24. Las alertas reales siguen la misma escalera (c=1 +13,2; c=2 +23,7; c=3 +24,8; c=4 +51; c≥5 +60,7). Una regla sola casi no vale; respaldada, sí. Entre reglas, a igual c≥2 sí difieren (permutación p = 0,03): R1 +67, R4 +56, R37 +54, R2 +48, R7 +39, R3 +37, R10 +36, R13 +24, R5 +21, R12 +16 (c=1: no difieren, p = 0,53).
+
+**Conjunta (activa desde el 03/12).** Alerta por Telegram a los usuarios cuando una apuesta de sombra tiene c ≥ 2 al abrirse. Una alerta por apuesta de regla (un partido puede llevar varias). Stake = 0,4 % de la banca × peso de la regla (R1 1,47 · R4 1,33 · R37 1,19 · R2 1,08 · R7 1,06 · R3 1,01 · R10 0,98 · R13 0,72 · R5 0,65 · R12 0,52: ROI con c≥2 encogido hacia la media con n/(n+55)). Sin ajuste por jugadores ni tope por partido repetido (como en la simulación que la dimensionó); el freno de cartera sí aplica. Pausa propia: ROI de las últimas 100 alertas < −5 % (≈ −3 sigma) o pérdida del día > 6 % de la banca. Interruptor: `VECTIQ_STC=0` (o quitar `stc` de `VECTIQ_ALERTS`); base `VECTIQ_STC_PCT`. Las alertas reales no cambian.
+- *Simulación (aditiva, % banca, cobro 45 min):* trío 243,6 → trío + conjunta (pesos, 0,5 %) +239 de ganancia extra con caída −8,5 → −12,0 en 6,3 días; ROI de la exposición añadida +36 % (A +39; B +27). Pesos ajustados solo con A, probados en B: ROI incremental +25,6 % frente a +21,5 % con pesos planos. Una sola alerta por partido perdía el 60 % de la ganancia; tope de 1 % por partido también (−35 % de ganancia por −15 % de caída).
+- *Riesgo a 30 días (remuestreo de bloques de 6 h, con rebaja prudente: reglas −32 % de ROI y −3 puntos por apuesta, reales −3 puntos):* trío solo: caída mediana 13,7 %, cola del 5 % 16,9 %, ganancia 924; trío + conjunta a 0,4 %: 15,0 % / 16,7 % / 1.486 (+61 %). A 0,5 % la cola sube a 18,2 %.
+- *Validación del código:* repetida sobre los libros reales, `conjunta.py` da 1.560 apuestas con c≥2 liquidadas (simulación 1.559) y ROI 31,5 % (31,4 %).
+- *Límites:* 6,3 días; pesos y umbral c≥2 elegidos mirando estos mismos datos (solo dos parámetros; el peso fue validado A→B); las reglas están correlacionadas; el rendimiento absoluto en % de banca es teórico (supone jugar todas a la cuota registrada: topes de la casa, latencia y alertas no ejecutadas lo reducen). Cada alerta lleva «mín» = cuota − 0,05.
+- *Revisión formal el 04/12:* con las alertas que la conjunta envíe desde su arranque (tabla `conj` de sombra.sqlite; resultado por join con `bets`): mantener si el ROI por alerta es ≥ 0 con IC95 por días, y comparar con la simulación; reducir pesos de R5/R12 a 0 si siguen en cero.

@@ -32,15 +32,36 @@ def _result(ledger_db: sqlite3.Connection, game_id: int) -> float | None:
     return row[0] / row[1] if row and row[1] else None
 
 
+def stc_id(kind: str) -> int | None:
+    """Conjunta alerts are keyed 'stc<shadow bet id>' (one match can carry several); None for every other kind."""
+    return int(kind[3:]) if isinstance(kind, str) and kind.startswith("stc") and kind[3:].isdigit() else None
+
+
+def _result_stc(db: sqlite3.Connection | None, bet_id: int) -> float | None:
+    """Unit result of the shadow bet behind one conjunta alert, None while unsettled (or without the shadow book)."""
+    if db is None:
+        return None
+    row = db.execute("SELECT pnl, stake FROM bets WHERE id=? AND result IN ('W','L')", (bet_id,)).fetchone()
+    return row[0] / row[1] if row and row[1] else None
+
+
+def result_of(db: sqlite3.Connection | None, gid: int, kind: str, stc_db: sqlite3.Connection | None = None) -> float | None:
+    """Unit result of one alert (any kind). ``db`` is the ledger of its kind; ``stc_db`` the shadow book for conjunta alerts."""
+    bid = stc_id(kind)
+    if bid is not None:
+        return _result_stc(stc_db, bid)
+    return _result(db, gid) if db is not None else None
+
+
 def tracked_bank(anchor: float, anchor_ts_s: float, st3_db: sqlite3.Connection, st5_db: sqlite3.Connection | None,
-                 st0_db: sqlite3.Connection | None = None) -> tuple[float, int, int]:
+                 st0_db: sqlite3.Connection | None = None, stc_db: sqlite3.Connection | None = None) -> tuple[float, int, int]:
     """(bank, settled alerts counted, alerts excluded by 'No llegué')."""
     st3_db.execute(QUOTED)
     skipped = {r[0] for r in st3_db.execute("SELECT game_id FROM exec WHERE status='no_llego'")} if _has(st3_db, "exec") else set()
     bank, n, ex = anchor, 0, 0
     for gid, kind, stake in st3_db.execute("SELECT game_id, kind, stake FROM quoted WHERE ts_ms>?", (int(anchor_ts_s * 1000),)).fetchall():
         led = st5_db if kind == "st5" else st0_db if kind == "st0" else st3_db
-        u = _result(led, gid) if led is not None else None
+        u = result_of(led, gid, kind, stc_db)
         if u is None:
             continue
         if gid in skipped:
@@ -60,6 +81,12 @@ def _row(db: sqlite3.Connection | None, game_id: int) -> tuple | None:
     return db.execute("SELECT result, pnl, stake, players, side, line, price FROM bets WHERE game_id=? LIMIT 1", (game_id,)).fetchone()
 
 
+def _row_stc(db: sqlite3.Connection | None, bet_id: int) -> tuple | None:
+    if db is None:
+        return None
+    return db.execute("SELECT result, pnl, stake, players, side, line, price FROM bets WHERE id=? LIMIT 1", (bet_id,)).fetchone()
+
+
 def snapshot(anchor: float, anchor_ts_s: float, quotes, dbs: dict, skipped: set, now_s: float, pct: float = STAKE_PCT,
              stake_state: dict | None = None) -> dict:
     """Bank as a bookmaker shows it. `quotes` = (game_id, kind, ts_ms, stake) of the alerts sent after the typed balance.
@@ -73,7 +100,8 @@ def snapshot(anchor: float, anchor_ts_s: float, quotes, dbs: dict, skipped: set,
     for gid, kind, ts_ms, stake in quotes:
         if ts_ms <= int(anchor_ts_s * 1000) or stake is None:
             continue
-        row = _row(dbs.get(kind), gid)
+        bid = stc_id(kind)
+        row = _row_stc(dbs.get("stc"), bid) if bid is not None else _row(dbs.get(kind), gid)
         if gid in skipped:
             excluded += 1
             continue

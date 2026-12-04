@@ -15,7 +15,7 @@ from vectiq.feed.schema import MatchState, parse_feed, parse_game, parse_item
 from vectiq.notify import bankroll, telegram
 from vectiq.notify.session import PANEL_BUTTONS, PANEL_TEXT, Session
 from vectiq.signals import calibra as calibra_mod
-from vectiq.signals import candidate, engine, masters, players, st0, st2, st3, st4, st5
+from vectiq.signals import candidate, conjunta, engine, masters, players, st0, st2, st3, st4, st5
 from vectiq.signals.paper import PaperLedger
 from vectiq.store.tape import TapeWriter
 
@@ -48,6 +48,8 @@ class Collector:
         self.sombra = sombra                     # individual shadow of ten mined rules (signals/sombra.py): paper only, never alerts
         self.st0 = st0_ledger                    # ST0 prepartido: Under on the lowest rung just before the start
         self._st0_fired: set[int] = set()
+        self._stc_q: dict[int, MatchState] = {}  # conjunta: matches where the shadow opened a bet this cycle (looked at after the real strategies ran)
+        self._stc_pause = ""
         self.st5 = st5_ledger                    # ST5 "alta probabilidad": Markov model, Under >= 65 % (supersedes ST4 when it fires)
         self._st5_fired: set[int] = set()
         self.st4 = st4_ledger                    # ST4 "segunda oportunidad": Under after 2-0 blowouts (PRE/ST3 stay as they are)
@@ -190,7 +192,8 @@ class Collector:
             try:
                 st5db = self.st5.db if self.st5 is not None else None
                 st0db = self.st0.db if self.st0 is not None else None
-                return bankroll.tracked_bank(anchor, float(self.session.d.get("bank_ts") or 0.0), self.st3.db, st5db, st0db)[0] or anchor
+                stcdb = self.sombra.db if self.sombra is not None else None
+                return bankroll.tracked_bank(anchor, float(self.session.d.get("bank_ts") or 0.0), self.st3.db, st5db, st0db, stcdb)[0] or anchor
             except Exception:  # noqa: BLE001 - never block an alert over bookkeeping
                 log.warning("tracked bank failed", exc_info=True)
         return anchor
@@ -688,15 +691,16 @@ class Collector:
 
     def _dbs(self) -> dict:
         return {"bet": self.st3.db if self.st3 is not None else None, "st5": self.st5.db if self.st5 is not None else None,
-                "st0": self.st0.db if self.st0 is not None else None}
+                "st0": self.st0.db if self.st0 is not None else None,
+                "stc": self.sombra.db if self.sombra is not None else None}      # conjunta alerts settle from the shadow book
 
-    def _fan(self, kind: str, gid: int, ts_ms: int, players_: str, pct: float, build) -> None:
+    def _fan(self, kind: str, gid: int, ts_ms: int, players_: str, pct: float, build, repeat: bool = True) -> None:
         """The same alert to every approved private user, sized on HIS bank (stake = pct x bank x player tilt)."""
         if self.users is None or self.send_to is None:
             return
         m, now = self._tilt(players_), time.time()
         bx, bwhy = self._book_brake()
-        rm = self._repeat_mult(gid)
+        rm = self._repeat_mult(gid) if repeat else 1.0
         m *= bx * rm
         for uid, u in self.users.active():
             try:
@@ -846,7 +850,8 @@ class Collector:
         anchor = float(self.session.bank) if self.session.bank else self.real_bank
         st5db = self.st5.db if self.st5 is not None else None
         st0db = self.st0.db if self.st0 is not None else None
-        bank, n, ex = bankroll.tracked_bank(anchor, float(self.session.d.get("bank_ts") or 0.0), self.st3.db, st5db, st0db)
+        stcdb = self.sombra.db if self.sombra is not None else None
+        bank, n, ex = bankroll.tracked_bank(anchor, float(self.session.d.get("bank_ts") or 0.0), self.st3.db, st5db, st0db, stcdb)
         stake, _ = bankroll.stake_now(dict(self.session.d), bank, now_s, self.stake_pct or bankroll.STAKE_PCT)
         hint = "<i>Si tu saldo real en Betwinner es otro, escribe /banca 123.45 y el bot se ajusta.</i>"
         try:
@@ -943,10 +948,65 @@ class Collector:
         if self.sombra is None:
             return
         try:
-            self.sombra.observe(s, trading=self.trading(s.fetched_ms / 1000.0), kind=kind)
+            opened = self.sombra.observe(s, trading=self.trading(s.fetched_ms / 1000.0), kind=kind)
             self.sombra.flush()
+            if opened and conjunta.enabled() and "stc" in self.alerts:
+                self._stc_q[s.game_id] = s
         except Exception:  # noqa: BLE001 - a shadow layer must never stop the collector
             log.warning("sombra observe failed", exc_info=True)
+
+    def _stc_run(self, now_s: float) -> None:
+        """CONJUNTA: after ST3/ST5/ST0 and the shadow rules ran for this cycle, alert the shadow bets backed by another strategy."""
+        if not self._stc_q:
+            return
+        q, self._stc_q = self._stc_q, {}
+        if self.sombra is None or self.st3 is None or self.notify_alert is None or not self.trading(now_s):
+            return
+        try:
+            sdb = self.sombra.db
+            conjunta.init(sdb)
+            real = {"st3": self.st3.db, "st5": self.st5.db if self.st5 is not None else None, "st0": self.st0.db if self.st0 is not None else None}
+            now_ms = int(now_s * 1000)
+            for gid, s in q.items():
+                for bet in conjunta.fresh_bets(sdb, gid, now_ms):
+                    try:
+                        self._stc_one(s, bet, now_s, now_ms, sdb, real)
+                    except Exception:  # noqa: BLE001 - one broken alert must not stop the others
+                        log.warning("stc alert failed", exc_info=True)
+        except Exception:  # noqa: BLE001 - a shadow-derived alert must never stop collection
+            log.warning("stc failed", exc_info=True)
+
+    def _stc_one(self, s: MatchState, bet: dict, now_s: float, now_ms: int, sdb, real: dict) -> None:
+        if now_ms - bet["ts_ms"] > conjunta.FRESH_MS:
+            conjunta.mark(sdb, bet, 0, "stale")                 # opened before this run looked at it: the price is old
+            return
+        c, names = conjunta.confluence(sdb, bet, real, self.st3.db)
+        pct = conjunta.pct_for(bet["rule"])
+        if c < conjunta.MIN_C or pct <= 0:
+            conjunta.mark(sdb, bet, c, "solo" if pct > 0 else "noweight")
+            return
+        ok, why = conjunta.guard(sdb, now_s)
+        if not ok:
+            conjunta.mark(sdb, bet, c, "pause")
+            if self._norm(why) != self._norm(self._stc_pause):
+                self._stc_pause = why
+                self._tell(f"<b>CONJUNTA · EN PAUSA</b>\n{why}.\nSigue registrando en papel; no apuestes dinero real hasta revisar.")
+            return
+        if self._stc_pause:
+            self._stc_pause = ""
+            self.notify_alert("<b>CONJUNTA · REANUDADA</b>\nLos controles de riesgo vuelven a estar en orden.", None)
+        frac, note = self._flat(pct, "", "", pct=pct, gid=None)     # no player tilt, no repeat-match cap: what the study sized
+        if frac <= 0:
+            conjunta.mark(sdb, bet, c, "nostake")
+            return
+        kind = conjunta.kind_of(bet["id"])
+        url = masters.match_url(s)
+        al = dict(bet, c=c, names=names, min_price=round(bet["price"] - 0.05, 2))
+        mid = self._chan_alert(telegram.format_stc(al, self._bank(), frac, url, note=note), telegram.exec_buttons(bet["game_id"]))
+        self._fan(kind, bet["game_id"], bet["ts_ms"], "", pct, lambda b, f, n: telegram.format_stc(al, b, f, url, note=n), repeat=False)
+        bankroll.record_quote(self.st3.db, bet["game_id"], kind, bet["ts_ms"], round(self._bank() * frac, 2))
+        conjunta.mark(sdb, bet, c, "sent", pct, mid)
+        log.info("stc alert %s %s %s %s @%s c=%d (%s)", bet["players"], bet["rule"], bet["side"], bet["line"], bet["price"], c, "+".join(names))
 
     def _sombra_final(self, gid: int) -> None:
         if self.sombra is None:
@@ -1158,6 +1218,7 @@ class Collector:
             self._sombra_obs(s, "line")
             if masters.is_masters(s):          # not stored in self.last: only the live list may end a match
                 self._masters(s, r.fetched_ms / 1000.0)
+        self._stc_run(r.fetched_ms / 1000.0)
 
     def _save_book(self, now_s: float) -> None:
         if self.book is not None and self.book_path is not None and now_s - self._book_saved >= 600:
@@ -1214,6 +1275,7 @@ class Collector:
                 self._signals(s)
             self._masters(s, resp.fetched_ms / 1000.0)
             self._sombra_obs(s, "item")
+        self._stc_run(resp.fetched_ms / 1000.0)
         present = {s.game_id for s in states}
         for gid in list(self.last):
             if gid in present:
