@@ -140,3 +140,27 @@ def test_repeat_cap_can_be_switched_off_and_ignores_non_bet_kinds(tmp_path, monk
 def test_repeat_cap_never_breaks_when_the_alerts_table_is_missing(tmp_path):
     c = _collector(tmp_path)
     assert c._repeat_mult(7) == 1.0
+
+
+def test_stacked_multipliers_never_silence_an_alert_in_pct_mode(tmp_path):
+    """4 Dec 2026: brake x0.5 + low tilt (+ repeat match) pushed the channel stake under 0.25 % and the alert was dropped
+    (ST3 11, ST5 5, ST0 9 in one day) while panel and page still counted the bet. The multipliers only scale the stake."""
+    c = _collector(tmp_path)
+    c.stake_pct = 0.01
+    c.real_bank = 5000.0
+    c._book_brake = lambda: (0.5, "caída de cartera 21 %")
+    c._tilt = lambda p: 0.4                                # the lowest player tilt
+    c._repeat_mult = lambda gid: 0.5                       # a second alert on the same match
+    frac, _note = c._flat(0.007, "", "A vs B", pct=0.007, gid=1)
+    assert 0 < frac < 0.0025                               # the old floor would have dropped it
+    assert frac >= c._send_floor()                         # now it is sent
+    c._flat_zero = c._flat(0.0, "", "A vs B", pct=0.007, gid=1)[0]
+    assert c._flat_zero == 0 and not (c._flat_zero >= c._send_floor())    # a hard stop (frac 0) still silences
+
+
+def test_send_floor_keeps_the_legacy_minimum_outside_pct_mode(tmp_path):
+    c = _collector(tmp_path)
+    c.stake_pct = 0.0
+    assert c._send_floor() == 0.0025
+    c.stake_pct = 0.01
+    assert c._send_floor() < 1e-6

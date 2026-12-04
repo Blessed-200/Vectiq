@@ -233,6 +233,14 @@ class Collector:
             return min(self.flat_stake / self._bank(), 0.05), "Stake fijo."
         return frac, note
 
+    def _send_floor(self) -> float:
+        """Smallest stake fraction that still gets an alert. In %-of-bank mode the player tilt, the same-match cap and the book
+        brake only SCALE the stake (their documented contract: they never decide whether to alert); the alert is sent unless a
+        hard stop already zeroed the stake. The old 0.25 % floor silenced ST3/ST5/ST0 alerts whenever those multipliers stacked
+        (brake x0.5 with a low tilt or a repeat match): 25 alerts on 4 Dec, none of them in the channel, panel or page honesty.
+        Legacy (non-%) sizing keeps the 0.25 % minimum."""
+        return 1e-9 if self.stake_pct > 0 else 0.0025
+
     def _repeat_mult(self, gid: int | None) -> float:
         """ST3/ST5/ST0 alerts on the same match have outcomes correlated 0.85 (28 nov study): the 2nd and 3rd one get GAME_CAP x the stake."""
         cap = float(os.environ.get("VECTIQ_GAME_CAP", "0.5"))
@@ -536,7 +544,7 @@ class Collector:
                 frac = max(0.0, left)
                 note = "Ya hay apuesta PRE en este partido: tope 2 % entre las dos."
         frac, note = self._flat(frac, note, al.players, pct=self.stake_pct * bankroll.REL_ST3, gid=al.game_id)
-        if talk and ok and frac >= 0.0025:
+        if talk and ok and frac >= self._send_floor():
             mid = self._chan_alert(telegram.format_st3(al, self._bank(), frac, al.url, note=note),
                                     telegram.exec_buttons(al.game_id))
             self._fan("bet", al.game_id, al.ts_ms, al.players, self.stake_pct * bankroll.REL_ST3,
@@ -583,7 +591,7 @@ class Collector:
             ok, why = False, "evidencia reciente insuficiente"
         frac = st3.stake_fraction(self.st0.drawdown(), ev)
         frac, note = self._flat(frac, "", al.players, pct=st0.STAKE_PCT, gid=al.game_id)
-        if ok and frac >= 0.0025:
+        if ok and frac >= self._send_floor():
             mid = self._chan_alert(telegram.format_st0(al, self._bank(), frac, al.url, note=note), telegram.exec_buttons(al.game_id))
             self._fan("st0", al.game_id, al.ts_ms, al.players, st0.STAKE_PCT,
                       lambda b, f, n: telegram.format_st0(al, b, f, al.url, note=n))
@@ -624,7 +632,7 @@ class Collector:
             ok, why = False, "evidencia reciente insuficiente: el ROI de las últimas apuestas no supera cero con margen"
         frac, note = st5.stake_for(self.st5.drawdown(), other, ev)
         frac, note = self._flat(frac, note, al.players, gid=al.game_id)
-        if ok and frac >= 0.0025:
+        if ok and frac >= self._send_floor():
             mid = self._chan_alert(telegram.format_st5(al, self._bank(), frac, al.url, note=note),
                                     telegram.exec_buttons(al.game_id))
             self._fan("st5", al.game_id, al.ts_ms, al.players, self.stake_pct,
