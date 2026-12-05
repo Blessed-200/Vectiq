@@ -13,8 +13,8 @@ import sqlite3
 import time
 from typing import Callable
 
-LEGS = ("ST3", "ST5", "ST0")
-PCTS = (0.007, 0.01, 0.0065)
+LEGS = ("ST3", "ST5", "ST0", "CONJ")        # CONJ (conjunta) is the 4th book; ST totals keep meaning ST3+ST5+ST0
+PCTS = (0.007, 0.01, 0.0065, 0.004)       # CONJ rows carry their own pct (0.4 % x rule weight, summed per alert)
 SPARK = "▁▂▃▄▅▆▇█"
 HOME_BUTTONS = [[("📅 Hoy", "d:today"), ("📆 7 días", "d:week"), ("🎯 Estrategias", "d:strat")],
                 [("🕒 Últimas", "d:last"), ("🩺 Salud", "d:health"), ("👥 Usuarios", "d:users")],
@@ -69,6 +69,16 @@ def load(dbs: dict[str, sqlite3.Connection | None]) -> list[dict]:
                 continue
             u = pnl / stake if res in ("W", "L") and stake else None
             out.append({"t": ts / 1000.0, "leg": leg, "u": u, "price": price, "line": line, "pl": pl or "", "res": res})
+    sdb = dbs.get("stc")                    # conjunta: only the alerts really sent, settled from the shadow bet itself
+    if sdb is not None:
+        try:
+            rows = sdb.execute("SELECT c.ts_ms, b.players, b.line, b.price, b.stake, b.pnl, b.result, c.pct FROM conj c JOIN bets b ON b.id=c.bet_id "
+                               "WHERE c.status='sent'").fetchall()
+        except sqlite3.Error:
+            rows = []
+        for ts, pl, line, price, stake, pnl, res, pct in rows:
+            u = pnl / stake if res in ("W", "L") and stake else None
+            out.append({"t": ts / 1000.0, "leg": 3, "u": u, "price": price, "line": line, "pl": pl or "", "res": res, "pct": pct})
     out.sort(key=lambda r: r["t"])
     return out
 
@@ -86,13 +96,17 @@ def simulate(bets: list[dict], b0: float = 100.0) -> tuple[float, float, float, 
         if ty == 0:
             if t - last >= 3600 or abs(bank / base - 1) >= 0.05:
                 base, last = bank, t
-            stk[i] = min(3000.0, max(1.0, PCTS[s[i]["leg"]] * base))
+            stk[i] = min(3000.0, max(1.0, (s[i].get("pct") or PCTS[s[i]["leg"]]) * base))
         else:
             bank = max(0.0, bank + stk[i] * s[i]["u"])
             pk = max(pk, bank)
             mdd = max(mdd, 1 - bank / pk)
             path.append(bank)
     return bank, pk, mdd, path
+
+
+def st_only(bets: list[dict]) -> list[dict]:
+    return [b for b in bets if b["leg"] < 3]
 
 
 def stats(bets: list[dict]) -> dict:
@@ -116,15 +130,19 @@ def _hdr(title: str, now_s: float) -> str:
 def view_today(bets: list[dict], now_s: float) -> str:
     d = day_of(now_s)
     day = [b for b in bets if day_of(b["t"]) == d]
-    tot = stats(day)
-    bank, pk, mdd, path = simulate(day)
-    rows = [_line(n, stats([b for b in day if b["leg"] == i])) for i, n in enumerate(LEGS)] + ["─" * 33, _line("TOTAL", tot)]
+    sd = st_only(day)
+    tot, tall = stats(sd), stats(day)
+    bank, pk, mdd, path = simulate(sd)
+    bank2, pk2, mdd2, _ = simulate(day)
+    rows = [_line(n, stats([b for b in day if b["leg"] == i])) for i, n in enumerate(LEGS[:3])] + ["─" * 33, _line("ST", tot),
+            _line("CONJ", stats([b for b in day if b["leg"] == 3])), _line("TODO", tall)]
     big = "🟢" if bank >= 100 else "🔴"
     return (_hdr(f"HOY {day_label(d)} (desde las 6 AM)", now_s) + f"<pre>{html.escape(chr(10).join(rows))}</pre>"
-            f"{big} Con $100: <b>{money(bank)}</b>  ({bank - 100:+.2f})\n"
-            f"Pico {money(pk)} · ahora {((1 - bank / pk) * 100 if pk else 0):.1f} % bajo el pico · caída máx {mdd * 100:.1f} %\n"
+            f"{big} Con $100, solo ST: <b>{money(bank)}</b>  ({bank - 100:+.2f})\n"
+            f"{'🟢' if bank2 >= 100 else '🔴'} Con $100, ST + conjunta: <b>{money(bank2)}</b>  ({bank2 - 100:+.2f})\n"
+            f"Pico (solo ST) {money(pk)} · ahora {((1 - bank / pk) * 100 if pk else 0):.1f} % bajo el pico · caída máx {mdd * 100:.1f} % (con conjunta {mdd2 * 100:.1f} %)\n"
             f"<code>{spark(path[-40:])}</code>\n"
-            f"Abiertas ahora: {tot['open']}")
+            f"Abiertas ahora: {tall['open']}")
 
 
 def view_week(bets: list[dict], now_s: float) -> str:
@@ -133,20 +151,23 @@ def view_week(bets: list[dict], now_s: float) -> str:
     ds = list(range(d0 - 6, d0 + 1))
     us = []
     for d in ds:
-        s = stats([b for b in bets if day_of(b["t"]) == d])
+        s = stats([b for b in bets if day_of(b["t"]) == d and b["leg"] < 3])
         us.append(s["u"])
     sc = max([abs(x) for x in us] + [1.0])
     for d, u in zip(ds, us):
-        s = stats([b for b in bets if day_of(b["t"]) == d])
+        day = [b for b in bets if day_of(b["t"]) == d]
+        s, c = stats(st_only(day)), stats([b for b in day if b["leg"] == 3])
         tot_u += u
         mark = " ← hoy" if d == d0 else ""
-        lines.append(f"{day_label(d)} {s['n']:>3} {u:+6.1f}u {bar(u, sc)}{mark}")
+        lines.append(f"{day_label(d)} {s['n']:>3} {u:+6.1f}u {bar(u, sc, 8)} conj {c['u']:+5.1f}{mark}")
     week = [b for b in bets if d0 - 6 <= day_of(b["t"]) <= d0]
-    bank, pk, mdd, _ = simulate(week)
-    st = stats(week)
+    bank, pk, mdd, _ = simulate(st_only(week))
+    bank2, pk2, mdd2, _ = simulate(week)
+    st, cj = stats(st_only(week)), stats([b for b in week if b["leg"] == 3])
     return (_hdr("ÚLTIMOS 7 DÍAS", now_s) + f"<pre>{html.escape(chr(10).join(lines))}</pre>"
-            f"Total {st['n']} apuestas · <b>{tot_u:+.1f} u</b> · ROI {st['roi'] * 100:+.1f} %\n"
-            f"Con $100 hace 7 días: <b>{money(bank)}</b> · caída máx {mdd * 100:.1f} %\n<i>(teórico: supone que ejecutaste todas)</i>")
+            f"ST: {st['n']} apuestas · <b>{tot_u:+.1f} u</b> · ROI {st['roi'] * 100:+.1f} %\n"
+            f"Conjunta: {cj['n']} alertas · <b>{cj['u']:+.1f} u</b> · ROI {cj['roi'] * 100:+.1f} % (existe desde el 04/12)\n"
+            f"Con $100 hace 7 días: solo ST <b>{money(bank)}</b> (caída máx {mdd * 100:.1f} %) · con conjunta <b>{money(bank2)}</b> ({mdd2 * 100:.1f} %)\n<i>(teórico: supone que ejecutaste todas)</i>")
 
 
 def view_strat(bets: list[dict], now_s: float) -> str:
@@ -156,7 +177,7 @@ def view_strat(bets: list[dict], now_s: float) -> str:
         for lab, lo in (("14d", d0 - 13), ("hoy", d0)):
             rows.append(_line(f"{n} {lab}", stats([b for b in bets if b["leg"] == i and day_of(b["t"]) >= lo]), 8))
     return (_hdr("POR ESTRATEGIA", now_s) + f"<pre>{html.escape(chr(10).join(rows))}</pre>"
-            "ST3 = Under tras set 1 · ST5 = modelo Markov · ST0 = prepartido.\n"
+            "ST3 = Under tras set 1 · ST5 = modelo Markov · ST0 = prepartido · CONJ = coinciden varias señales.\n"
             "<i>u = unidades (1 u = lo apostado). Una racha mala de unos días es normal.</i>")
 
 
@@ -184,20 +205,24 @@ def view_health(bets: list[dict], now_s: float, extra: dict | None = None) -> st
 def home_text(bets: list[dict], now_s: float) -> str:
     d = day_of(now_s)
     day = [b for b in bets if day_of(b["t"]) == d]
-    bank, pk, mdd, path = simulate(day)
-    st = stats(day)
-    return (_hdr("PANEL", now_s) + f"Hoy: <b>{st['u']:+.1f} u</b> · {st['n']} liquidadas · con $100 → <b>{money(bank)}</b>\n"
+    bank, pk, mdd, path = simulate(st_only(day))
+    bank2 = simulate(day)[0]
+    st, cj = stats(st_only(day)), stats([b for b in day if b["leg"] == 3])
+    return (_hdr("PANEL", now_s) + f"Hoy ST: <b>{st['u']:+.1f} u</b> · {st['n']} liquidadas · con $100 → <b>{money(bank)}</b>\n"
+            f"Conjunta: <b>{cj['u']:+.1f} u</b> · {cj['n']} liquidadas · ST + conjunta → <b>{money(bank2)}</b>\n"
             f"<code>{spark(path[-30:])}</code>\nToca un botón para ver más.")
 
 
 def day_summary(bets: list[dict], d: int, now_s: float) -> str:
     day = [b for b in bets if day_of(b["t"]) == d]
-    st = stats(day)
-    bank, pk, mdd, path = simulate(day)
+    st = stats(st_only(day))
+    bank, pk, mdd, path = simulate(st_only(day))
+    bank2, _pk2, mdd2, _p2 = simulate(day)
     rows = [_line(n, stats([b for b in day if b["leg"] == i])) for i, n in enumerate(LEGS)]
     emoji = "🟢" if st["u"] >= 0 else "🔴"
-    return (_hdr(f"RESUMEN DEL DÍA {day_label(d)}", now_s) + f"{emoji} <b>{st['u']:+.1f} u</b> · ROI {st['roi'] * 100:+.1f} % · {st['n']} apuestas\n"
-            f"<pre>{html.escape(chr(10).join(rows))}</pre>Con $100: <b>{money(bank)}</b> · caída máx {mdd * 100:.1f} %\n"
+    return (_hdr(f"RESUMEN DEL DÍA {day_label(d)}", now_s) + f"{emoji} <b>{st['u']:+.1f} u</b> (ST) · ROI {st['roi'] * 100:+.1f} % · {st['n']} apuestas\n"
+            f"<pre>{html.escape(chr(10).join(rows))}</pre>Con $100: solo ST <b>{money(bank)}</b> (caída máx {mdd * 100:.1f} %) · "
+            f"con conjunta <b>{money(bank2)}</b> ({mdd2 * 100:.1f} %)\n"
             f"<code>{spark(path[-40:])}</code>")
 
 
@@ -220,7 +245,8 @@ def chart_png(bets: list[dict], now_s: float, path: str) -> bool:
         return False
     d0 = day_of(now_s)
     day = [b for b in bets if day_of(b["t"]) == d0 and b["u"] is not None]
-    bank, pk, mdd, path_ = simulate(day)
+    bank, pk, mdd, path_ = simulate(st_only(day))
+    bank2, _pk2, _mdd2, path2 = simulate(day)
     fig, ax = plt.subplots(2, 1, figsize=(7.2, 6.4), dpi=150, facecolor="#0e1116")
     for a in ax:
         a.set_facecolor("#0e1116")
@@ -229,9 +255,10 @@ def chart_png(bets: list[dict], now_s: float, path: str) -> bool:
             sp.set_color("#2a313c")
         a.grid(color="#1c222b", lw=0.6)
     ax[0].plot([100] + path_, color="#34d399" if bank >= 100 else "#f87171", lw=2)
+    ax[0].plot([100] + path2, color="#a78bfa", lw=1.4, ls=":")        # ST + conjunta
     ax[0].axhline(100, color="#475569", lw=0.8, ls="--")
     ax[0].set_title(f"Hoy {day_label(d0)} · \\$100 → \\{money(bank)}", color="#e6edf3", fontsize=11, loc="left")
-    wk = [b for b in bets if d0 - 6 <= day_of(b["t"]) <= d0 and b["u"] is not None]
+    wk = [b for b in bets if d0 - 6 <= day_of(b["t"]) <= d0 and b["u"] is not None and b["leg"] < 3]
     cum, c = [], 0.0
     for b in wk:
         c += b["u"]

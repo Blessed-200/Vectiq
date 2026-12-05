@@ -113,7 +113,7 @@ def test_default_stake_weights_are_the_risk_matched_ones():
     from vectiq.notify import bankroll, panel
     from vectiq.signals import st0
     assert abs(bankroll.STAKE_PCT * bankroll.REL_ST3 - 0.007) < 1e-9 and bankroll.STAKE_PCT == 0.01 and st0.STAKE_PCT == 0.0065
-    assert panel.PCTS == (0.007, 0.01, 0.0065)
+    assert panel.PCTS[:3] == (0.007, 0.01, 0.0065)
 
 
 def _with_alerts(c, rows):

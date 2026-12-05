@@ -120,7 +120,8 @@ class Collector:
     def _bets(self) -> list[dict]:
         from vectiq.notify import panel
         return panel.load({"st3": self.st3.db if self.st3 else None, "st5": self.st5.db if self.st5 else None,
-                           "st0": self.st0.db if self.st0 else None})
+                           "st0": self.st0.db if self.st0 else None,
+                           "stc": self.sombra.db if getattr(self, "sombra", None) is not None else None})
 
     def _panel_view(self, view: str, now_s: float) -> tuple[str, list]:
         from vectiq.notify import panel
