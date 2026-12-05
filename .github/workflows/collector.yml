@@ -30,6 +30,8 @@ jobs:
       BW_BASE_URLS: ${{ vars.BW_BASE_URLS }}
       BW_PROXY_URL: ${{ secrets.BW_PROXY_URL }}
     steps:
+      - name: Job clock (the collection length is computed from what is left of the job timeout)
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - name: Watchdog gate
         id: gate
         if: github.event_name == 'schedule' || inputs.chained != 'true'
@@ -60,13 +62,19 @@ jobs:
         run: |
           FLAGS=""
           if [ "${{ inputs.chained }}" = "true" ]; then FLAGS="--trade-from-min 20"; fi
-          python -m vectiq collect --minutes 345 --out data $FLAGS &
+          # A slow setup step (setup-python once took 10 min on 2 Dec) used to push the 345-min collection past the 355-min job
+          # timeout: the step was cancelled and the final publish skipped. The length is now what is left of the timeout minus 5 min.
+          ELAPSED=$(( $(date +%s) - ${JOB_START:-$(date +%s)} ))
+          MIN=$(( (355*60 - ELAPSED - 300) / 60 )); [ "$MIN" -gt 345 ] && MIN=345; [ "$MIN" -lt 30 ] && MIN=30
+          CHAIN_AT=$(( MIN*60 - 1200 )); [ "$CHAIN_AT" -gt 19500 ] && CHAIN_AT=19500; [ "$CHAIN_AT" -lt 60 ] && CHAIN_AT=60
+          echo "setup took ${ELAPSED}s -> collecting ${MIN} min, successor at ${CHAIN_AT}s"
+          python -m vectiq collect --minutes "$MIN" --out data $FLAGS &
           PID=$!
           START=$(date +%s); LAST=$START; CHAINED=0
           while kill -0 $PID 2>/dev/null; do
             sleep 60
             NOW=$(date +%s)
-            if [ $CHAINED -eq 0 ] && [ $((NOW-START)) -ge 19500 ]; then
+            if [ $CHAINED -eq 0 ] && [ $((NOW-START)) -ge $CHAIN_AT ]; then
               gh workflow run collector.yml --repo "$GITHUB_REPOSITORY" -f chained=true || true
               CHAINED=1
             fi
