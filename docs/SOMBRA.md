@@ -133,3 +133,26 @@ Detalle a vigilar: las filas de c ≥ 4 son sobre todo R5/R7/R12/R13 apiladas en
 * **Multiplicadores por pata** (rejilla sobre bloques de 6 h con recorte prudente, c25–c26): el cociente ganancia/cola de caída casi no se mueve al cambiar una pata (ST0 ×1.5: +8 %; ST5 ×0.5: +7 %; ST3 ×1.25: −2 %). Al optimizar en una mitad de los días y probar en la otra, el «óptimo» salió PEOR que lo actual (gan 591 vs 813 y 350 vs 519): lo que se ve en muestra es ruido. Con la conjunta (solo 7 días de historia, c18) pasa lo mismo: mejoras de ~10 % con la misma cola que no resisten validación.
 * **Decisión**: ST3 0.7 %, ST5 1.0 %, ST0 0.65 %, conjunta 0.4 % × peso. Sin cambios. Lo único con señal repetida en ambos tests es que ST5 es la pata más débil (más tiempo bajo el agua, ROI más bajo) y ST0 la más eficiente; reevaluar con más días en la revisión de ST (sección B del plan). Subir todo junto es escala (más ganancia y más caída en proporción), no optimización; el freno de cartera ya lo gestiona.
 * **Atribución de la peor caída conjunta de la sombra** (30/11 05:35–06:16 UTC, c17): conjunta −3.56, ST0 −4.46, ST3 −2.1, ST5 −1.0 (% de banca). Las lagunas más largas son de ST5 (41 h) y ST3 (22 h); ST0 6.8 h, conjunta 9.3 h, todo junto 4.9 h: juntar patas acorta las lagunas.
+
+## Revisión regla por regla del 05/12 (dueño pidió: ¿cuáles valen?, ¿se solapan?, ¿qué aporta la conjunta?)
+Datos: 2233 apuestas liquidadas de las 10 reglas desde 27/11. "Ciego" = posterior al estudio (≥ 03/12 10:00 UTC): 500 apuestas, acierto 57 %, ROI +19.1 % (±9.1), +95 u.
+
+| Regla | Todo (n / ROI) | 04/12 (n / ROI) | Ciego (n / ROI) |
+|---|---|---|---|
+| R1 | 102 / +53 % | 4 / +50 % | 15 / +64 % |
+| R4 | 124 / +49 % | 11 / +24 % | 27 / +44 % |
+| R13 | 432 / +24 % | 35 / +34 % | 98 / +35 % |
+| R5 | 353 / +22 % | 30 / +35 % | 77 / +20 % |
+| R12 | 390 / +17 % | 37 / +56 % (acierto 73 %) | 90 / +17 % |
+| R10 | 224 / +22 % | 20 / 0 % | 47 / +14 % |
+| R7 | 327 / +22 % | 37 / +8 % | 89 / −2 % |
+| R3 | 183 / +28 % | 14 / −11 % | 43 / −1 % |
+| R2 | 40 / +48 % | 1 | 5 |
+| R37 | 58 / +45 % | 3 / −33 % | 9 / −6 % |
+Ninguna regla se puede descartar con 40–90 apuestas ciegas (IC95 ≈ ±19 pts). R7 y R3 son las dudosas (ciego ≈ 0). El 73 % de R12 es de un día; su ROI largo es +17 %.
+
+Escalera por nº de señales c: todo el periodo c=1 +8.8 %, c=2 +22.9 %, c=3 +26 %, c=4+ +34 %; solo ciego c=1 +16.2 %, c=2 +15.9 %, c=3 +16.7 %, c=4+ +24.8 % → el corte "c≥2" NO está validado fuera de muestra (la parte histórica está inflada por haber sido seleccionada).
+
+Solapamiento / correlación de aciertos en el mismo partido+lado: media 0.80 (misma línea 1.00, distinta línea 0.70). Dos bloques: {R5,R12,R13,R7} (R5–R12 0.97) y {R1,R3,R4,R10,R37,R2} (R1–R4 1.00, R3–R4 0.87); ST3/ST5/ST0 entre sí 0.87–0.90. Diversificadores reales: R12/R5/R13 vs ST0 (0.42–0.56) y R12 vs R1/R2/R4 en diario (correlación negativa). R1/R3/R4/R10 con ST3 diario 0.75–0.86.
+
+Esquemas (aditivo %banca, 8.1 días, sin recorte / prudente / caída máx. prudente): A cada R sola 274 alertas/día +220 % / +30 / −16.1; C solo si coincide 231/día +210 % / +46.5 / −13.1; B conjunta agrupada 101/día +238 % / +69.9 / −12.4; D todo agrupado 138/día +253 % / +57.5 / −14.5. Ciego (2.1 d): A +32.7 % (prudente −6.0), B +35.0 % (prudente +2.6, caída −6.7). Conclusión: agrupar por partido+lado gana igual o más con menos caída y menos de la mitad de alertas; no se desagrupa. Pendiente: validar el corte c≥2 con ≥300 alertas liquidadas de la conjunta (docs/PLAN_04_12.md).
