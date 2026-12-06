@@ -1,0 +1,15 @@
+import pandas as pd, numpy as np, warnings; warnings.filterwarnings('ignore')
+O=pd.read_pickle('O.pkl').sort_values('ts').reset_index(drop=True)
+O['rk']=O.groupby(['game_id','lado']).cumcount()          # 0 = primer boleto en el tiempo (sin mirar el futuro)
+def st(w,lab):
+    uu=O.u*w; d=uu.groupby(O.dia_cuba).sum(); c=uu.cumsum().values; pk=np.maximum.accumulate(np.r_[0,c])[1:]; dd=(pk-c).max()
+    s=77.2/d.mean()   # escala para igualar la ganancia diaria esperada de "todo plano"
+    fl=np.mean([min(0,(g.u*w.loc[g.index]).cumsum().min()) for _,g in O.groupby('dia_cuba')])
+    print(f'{lab:44s} u/día {d.mean():+6.1f} | sd {d.std():5.1f} | ret/sd {d.mean()/d.std():.2f} | A IGUAL GANANCIA (x{s:.2f}): sd {d.std()*s:5.1f}  caída máx {dd*s:5.1f}  suelo medio día {fl*s:+5.1f}  apostado/día {w.sum()*s/19:6.0f}')
+n=pd.Series(1.0,index=O.index); st(n,'A) todo plano (como está hoy en papel)')
+st(pd.Series(np.where(O.rk==0,1.0,0.0),index=O.index),'B) solo el 1er boleto por partido+lado')
+st(pd.Series(np.where(O.rk==0,1.0,0.35),index=O.index),'C) 1er boleto x1, siguientes x0.35')
+st(pd.Series(np.where(O.rk==0,1.0,0.6),index=O.index),'D) 1er boleto x1, siguientes x0.6')
+w=((O.ev+0.05)/0.2).clip(0.3,2.0); w=pd.Series(np.where(O.rk==0,w,0.35*w),index=O.index); st(w,'E) C + peso por EV del modelo')
+w2=pd.Series(np.where(O.rk==0,1.0,0.0),index=O.index)*((O.ev+0.05)/0.2).clip(0.3,2.0); st(w2,'F) solo 1er boleto + peso por EV')
+print('boletos con rk>0:',round(100*(O.rk>0).mean()),'% ; por tipo:',O.groupby('tipo').apply(lambda x: round(100*(x.rk>0).mean())).to_dict())
