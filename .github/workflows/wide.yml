@@ -1,0 +1,54 @@
+name: wide
+# Short RAW capture of every sport on the board (same endpoints/tape format as the TT collector).
+# No signals, no Telegram, no trading: it only records, so edges outside table tennis can be searched from raw JSON.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "capture length in minutes"
+        default: "30"
+      game_budget:
+        description: "full-ladder (GetGameZip) calls per cycle"
+        default: "12"
+concurrency:
+  group: wide
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  wide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      BW_BASE_URLS: ${{ vars.BW_BASE_URLS }}
+      BW_PROXY_URL: ${{ secrets.BW_PROXY_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -e .
+      - name: Capture
+        run: python -m vectiq wide --minutes "${{ inputs.minutes }}" --game-budget "${{ inputs.game_budget }}" --out data/wide
+      - name: Summary
+        if: always()
+        run: |
+          python - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, os
+          p = "data/wide/wide_summary.json"
+          if os.path.exists(p):
+              s = json.load(open(p))
+              print("http", s["http"], "tape", s["tape_written"], "/", s["tape_skipped"])
+              print("| sport | games | live | leagues | G17 | G2 | G15 | G62 | fails |\n|---|---|---|---|---|---|---|---|---|")
+              for r in s["sports"][:40]:
+                  print(f"| {r['sport']} | {r['distinct_games']} | {r['live_games']} | {r['leagues']} | {r['games_with_G17']} | {r['games_with_G2']} | {r['games_with_G15']} | {r['games_with_G62']} | {r['fail']} |")
+          else:
+              print("no summary (the capture failed before finishing)")
+          PY
+      - name: Upload raw tape
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wide-${{ github.run_id }}
+          path: data/wide
+          retention-days: 14
+          if-no-files-found: ignore

@@ -64,6 +64,17 @@ def _probe_line(c: BetwinnerClient) -> dict:
 STATE_FILES = ("masters.sqlite", "masters_book.json", "cand.sqlite", "st2.sqlite", "st3.sqlite", "st4.sqlite", "st5.sqlite", "st0.sqlite", "calibra.sqlite", "sombra.sqlite", "tg_status.json", "session.json", "users.json")
 
 
+def cmd_wide(args: argparse.Namespace) -> int:
+    """Short raw capture of every sport on the board (no signals, no Telegram)."""
+    from vectiq.wide import WideCapture
+    import logging
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    w = WideCapture(_client(args), Path(args.out), game_budget=args.game_budget)
+    w.run(args.minutes, args.interval)
+    print(json.dumps(w.summary(), indent=1, ensure_ascii=False))
+    return 0
+
+
 def cmd_rescue(args: argparse.Namespace) -> int:
     """Ask the detail endpoint for matches the live list never showed finishing: does it still know the final score?"""
     from vectiq.feed.schema import parse_game
@@ -247,6 +258,9 @@ def main(argv: list[str] | None = None) -> int:
                             help="chained runs wait this long (passive capture) before taking over trading")
             sp.add_argument("--trade-until-min", type=float, default=335.0)
         sp.set_defaults(fn=fn)
+    wd = sub.add_parser("wide"); wd.add_argument("--minutes", type=float, default=30); wd.add_argument("--interval", type=float, default=10.0)
+    wd.add_argument("--out", default="data/wide"); wd.add_argument("--max-rps", type=float, default=4.0)
+    wd.add_argument("--game-budget", type=int, default=12); wd.set_defaults(fn=cmd_wide)
     rs = sub.add_parser("rescue"); rs.add_argument("--ids", default="tools/rescue_ids.txt"); rs.add_argument("--out", default="rescue.json")
     rs.add_argument("--max-rps", type=float, default=3.0); rs.set_defaults(fn=cmd_rescue)
     t = sub.add_parser("tables"); t.add_argument("--tape", default="data/tape"); t.add_argument("--out", default="data/tables"); t.set_defaults(fn=cmd_tables)
