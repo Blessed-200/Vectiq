@@ -1,0 +1,105 @@
+"""Screen 1 of the all-sports capture: is the TOTAL (group 17) priced with a bias, per sport and league?
+
+Method (raw tape only): for each finished match take the first ladder seen (pre-match `line` or first live record),
+pick the central line (over/under prices closest), and settle Under and Over at that price against the final total.
+Totals = goals/points: FS sum, or the sum of period points for set sports. Unit ROI (W=price-1, L=-1, push 0).
+Output: per sport and per league N, mean(final - line), ROI Under / Over with z, so only large-N rows are believed.
+Usage: python screen.py <dir with *.jsonl.zst (any depth)> [--min-n 30] [--end-guard-min 8]
+"""
+from __future__ import annotations
+
+import argparse
+import math
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
+from vectiq.store.tape import read_tape  # noqa: E402
+
+
+def entries(d: dict):
+    for e in d.get("E") or []:
+        yield e
+    for b in d.get("AE") or []:
+        for e in b.get("ME") or []:
+            yield e
+    for ge in d.get("GE") or []:
+        rows = ge.get("E") or []
+        for row in rows:
+            for e in (row if isinstance(row, list) else [row]):
+                yield e
+
+
+def central_total(d: dict):
+    over, under = {}, {}
+    for e in entries(d):
+        if e.get("G") != 17 or e.get("P") is None or e.get("B"):
+            continue
+        (over if e.get("T") == 9 else under if e.get("T") == 10 else {})[e["P"]] = float(e["C"])
+    both = [(abs(over[p] - under[p]), p) for p in over if p in under]
+    if not both:
+        return None
+    _, p = min(both)
+    return p, over[p], under[p]
+
+
+def total_points(d: dict):
+    sc = d.get("SC") or {}
+    fs = sc.get("FS") or {}
+    if "S1" in fs and "S2" in fs and not (d.get("SI") in SET_SPORTS):
+        return int(fs["S1"]) + int(fs["S2"])
+    tot, seen = 0, False
+    for p in sc.get("PS") or []:
+        v = p.get("Value") or {}
+        if "S1" in v or "S2" in v:
+            tot += int(v.get("S1", 0)) + int(v.get("S2", 0)); seen = True
+    return tot if seen else None
+
+
+SET_SPORTS = {10, 6, 4, 16, 29, 94, 200, 282}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(); ap.add_argument("root"); ap.add_argument("--min-n", type=int, default=30)
+    ap.add_argument("--end-guard-min", type=float, default=8.0); a = ap.parse_args()
+    opened, last, meta = {}, {}, {}
+    t_end = 0
+    for p in sorted(Path(a.root).rglob("*.jsonl.zst")):
+        for r in read_tape(p):
+            gid, d, t = r["id"], r["d"], r["t"]
+            t_end = max(t_end, t)
+            if gid not in opened:
+                ct = central_total(d)
+                if ct and r["k"] in ("line", "item", "game"):
+                    opened[gid] = (t, *ct)
+            if r["k"] in ("item", "game"):
+                tp = total_points(d)
+                if tp is not None:
+                    last[gid] = (t, tp)
+                meta[gid] = (d.get("SI") or d.get("_sp"), d.get("SE") or "", d.get("LE") or d.get("L") or "")
+    rows = defaultdict(list)
+    for gid, (t0, line, po, pu) in opened.items():
+        if gid not in last or last[gid][0] > t_end - a.end_guard_min * 60_000:
+            continue                       # unfinished / still running at the end of the capture
+        fin = last[gid][1]
+        sp, nm, lg = meta[gid]
+        ru = 0.0 if fin == line else (pu - 1 if fin < line else -1.0)
+        ro = 0.0 if fin == line else (po - 1 if fin > line else -1.0)
+        rows[("sport", sp, nm)].append((fin - line, ru, ro)); rows[("league", sp, f"{nm} | {lg}")].append((fin - line, ru, ro))
+    def stat(v):
+        n = len(v); out = [n]
+        for i in range(3):
+            xs = [x[i] for x in v]; m = sum(xs) / n
+            sd = math.sqrt(sum((x - m) ** 2 for x in xs) / max(1, n - 1)) or 1e-9
+            out += [m, m / (sd / math.sqrt(n))]
+        return out
+    for kind in ("sport", "league"):
+        print(f"\n== {kind} ==  N | bias(final-line) z | Under ROI z | Over ROI z")
+        for k, v in sorted(((k, v) for k, v in rows.items() if k[0] == kind and len(v) >= a.min_n), key=lambda kv: -abs(stat(kv[1])[4])):
+            n, b, bz, ru, uz, ro, oz = stat(v)
+            print(f"{k[2][:60]:60s} {n:5d} | {b:+7.2f} {bz:+5.1f} | {ru*100:+6.1f}% {uz:+5.1f} | {ro*100:+6.1f}% {oz:+5.1f}")
+
+
+if __name__ == "__main__":
+    main()
