@@ -14,12 +14,13 @@ concurrency:
   group: wide
   cancel-in-progress: false
 permissions:
-  contents: read
+  contents: write
 jobs:
   wide:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
+      GH_TOKEN: ${{ github.token }}
       BW_BASE_URLS: ${{ vars.BW_BASE_URLS }}
       BW_PROXY_URL: ${{ secrets.BW_PROXY_URL }}
     steps:
@@ -44,6 +45,14 @@ jobs:
           else:
               print("no summary (the capture failed before finishing)")
           PY
+      - name: Publish raw tape as a release asset (readable from the analysis side; artifacts are not)
+        if: always()
+        run: |
+          if [ -d data/wide ]; then
+            tar -cf "wide-${{ github.run_id }}.tar" -C data wide
+            gh release view wide >/dev/null 2>&1 || gh release create wide --title "wide captures" --notes "Raw all-sports captures (tar of tape/*.jsonl.zst + wide_summary.json). Safe to delete old assets."
+            gh release upload wide "wide-${{ github.run_id }}.tar" --clobber
+          fi
       - name: Upload raw tape
         if: always()
         uses: actions/upload-artifact@v4
