@@ -64,12 +64,32 @@ def _probe_line(c: BetwinnerClient) -> dict:
 STATE_FILES = ("masters.sqlite", "masters_book.json", "cand.sqlite", "st2.sqlite", "st3.sqlite", "st4.sqlite", "st5.sqlite", "st0.sqlite", "calibra.sqlite", "sombra.sqlite", "tg_status.json", "session.json", "users.json")
 
 
+def _publish_wide_chunk(chunk: Path) -> None:
+    """Tar one finished chunk, upload it to the `wide` release, delete it. Chunks that fail stay on disk and are retried."""
+    import shutil
+    pending = sorted(p for p in chunk.parent.glob("chunk_*") if p.is_dir() and p <= chunk)
+    for d in pending:
+        tar = d.parent / f"wide-{d.name[6:]}.tar"
+        subprocess.run(["tar", "-cf", str(tar), "-C", str(d.parent), d.name], check=True)
+        have = subprocess.run(["gh", "release", "view", "wide"], capture_output=True).returncode == 0
+        if not have:
+            subprocess.run(["gh", "release", "create", "wide", "--title", "wide captures", "--notes",
+                            "Raw all-sports captures: one tar per ~20 min chunk (tape/*.jsonl.zst, wide_summary.json on the last)."],
+                           capture_output=True)
+        up = subprocess.run(["gh", "release", "upload", "wide", str(tar), "--clobber"], capture_output=True, text=True)
+        if up.returncode != 0:
+            logging.getLogger("vectiq.wide").warning("upload failed for %s: %s", tar.name, up.stderr[-200:])
+            return
+        shutil.rmtree(d, ignore_errors=True)
+        tar.unlink(missing_ok=True)
+
+
 def cmd_wide(args: argparse.Namespace) -> int:
-    """Short raw capture of every sport on the board (no signals, no Telegram)."""
+    """Raw capture of every sport on the board (no signals, no Telegram); publishes a chunk every ~20 min."""
     from vectiq.wide import WideCapture
-    import logging
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    w = WideCapture(_client(args), Path(args.out), game_budget=args.game_budget)
+    hook = _publish_wide_chunk if args.publish else None
+    w = WideCapture(_client(args), Path(args.out), game_budget=args.game_budget, on_chunk=hook)
     w.run(args.minutes, args.interval)
     print(json.dumps(w.summary(), indent=1, ensure_ascii=False))
     return 0
@@ -260,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
         sp.set_defaults(fn=fn)
     wd = sub.add_parser("wide"); wd.add_argument("--minutes", type=float, default=30); wd.add_argument("--interval", type=float, default=10.0)
     wd.add_argument("--out", default="data/wide"); wd.add_argument("--max-rps", type=float, default=4.0)
-    wd.add_argument("--game-budget", type=int, default=12); wd.set_defaults(fn=cmd_wide)
+    wd.add_argument("--game-budget", type=int, default=12); wd.add_argument("--publish", action="store_true"); wd.set_defaults(fn=cmd_wide)
     rs = sub.add_parser("rescue"); rs.add_argument("--ids", default="tools/rescue_ids.txt"); rs.add_argument("--out", default="rescue.json")
     rs.add_argument("--max-rps", type=float, default=3.0); rs.set_defaults(fn=cmd_rescue)
     t = sub.add_parser("tables"); t.add_argument("--tape", default="data/tape"); t.add_argument("--out", default="data/tables"); t.set_defaults(fn=cmd_tables)

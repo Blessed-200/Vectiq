@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -68,11 +69,21 @@ def _groups(item: dict[str, Any]) -> set[int]:
 class WideCapture:
     def __init__(self, client: BetwinnerClient, out: Path, *, sports: dict[int, str] | None = None,
                  game_budget: int = 12, rediscover_s: float = 600.0, line_every_s: float = 300.0,
+                 absent_polls: int = 3, rotate_every_s: float = 1200.0,
+                 on_chunk: Callable[[Path], None] | None = None,
                  clock: Callable[[], float] = time.time) -> None:
         self.c = client
         self.sports = dict(sports or SPORT_IDS)
-        self.tape = TapeWriter(Path(out) / "tape")
         self.out = Path(out)
+        self.chunk_n = 0
+        self.tape = TapeWriter(self._chunk_dir() / "tape", flush_every=2000)
+        self.absent_polls, self.rotate_every_s, self.on_chunk = absent_polls, rotate_every_s, on_chunk
+        self._rot_at = clock() + rotate_every_s
+        self.items: dict[int, tuple[int, dict[str, Any]]] = {}     # game_id -> (fetched_ms, last item seen)
+        self.miss: dict[int, int] = {}
+        self._seen: set[int] = set()
+        self._ok_sports: set[int] = set()
+        self._ms = 0
         self.game_budget, self.rediscover_s, self.line_every_s = game_budget, rediscover_s, line_every_s
         self.now = clock
         self.active: set[int] = set()
@@ -85,6 +96,9 @@ class WideCapture:
             "with_groups": {g: set() for g in LADDER_GROUPS}, "game_calls": 0, "line_games": set()})
 
     # -- helpers -----------------------------------------------------------
+    def _chunk_dir(self) -> Path:
+        return self.out / f"chunk_{int(time.time())}_{self.chunk_n:04d}"
+
     def _list(self, sport: int, line: bool = False) -> list[dict[str, Any]]:
         r = self.c.line_list(sport, 400) if line else self.c.live_list(sport, 250)
         st = self.stat[sport]
@@ -93,6 +107,9 @@ class WideCapture:
         if not r.ok or not r.payload:
             st["fail"] += 1
             return []
+        self._ms = r.fetched_ms
+        if not line:
+            self._ok_sports.add(sport)
         items = r.payload.get("Value") or []
         for it in items:
             gid = int(it["I"])
@@ -101,6 +118,8 @@ class WideCapture:
             if line:
                 st["line_games"].add(gid)
                 continue
+            self._seen.add(gid)
+            self.items[gid] = (r.fetched_ms, it)
             st["games"].add(gid)
             st["leagues"].add(str(it.get("LE") or it.get("L") or ""))
             sc = it.get("SC") or {}
@@ -111,6 +130,44 @@ class WideCapture:
                 st["with_groups"][g].add(gid)
             self.live[gid] = sport
         return items
+
+    def _sweep(self) -> None:
+        """A match absent from a successful list for `absent_polls` polls is over: write a `gone` record with its last state.
+
+        Without this the tape cannot tell a finished match from one that is still running but unchanged (records are
+        written only on change), and totals would be settled against partial scores."""
+        for gid in list(self.items):
+            ms, it = self.items[gid]
+            if it.get("_sp") not in self._ok_sports:
+                continue
+            if gid in self._seen:
+                self.miss.pop(gid, None)
+                continue
+            self.miss[gid] = self.miss.get(gid, 0) + 1
+            if self.miss[gid] >= self.absent_polls:
+                sc = it.get("SC") or {}
+                self.tape.append("gone", gid, {"_sp": it.get("_sp"), "SI": it.get("SI"), "LE": it.get("LE"), "L": it.get("L"),
+                                               "last_ms": ms, "SC": sc, "S": it.get("S")}, self._ms or ms)
+                del self.items[gid]
+                self.miss.pop(gid, None)
+        self._seen.clear()
+        self._ok_sports.clear()
+
+    def rotate(self, final: bool = False) -> None:
+        """Close the current chunk (own folder) so it can be published, and start a new one."""
+        self.tape.flush()
+        done = self.tape.root.parent
+        if final:
+            self.write_summary(done)
+        if self.on_chunk is not None:
+            try:
+                self.on_chunk(done)
+            except Exception:
+                log.exception("publish failed (chunk kept for the next attempt)")
+        if not final:
+            self.chunk_n += 1
+            self.tape.root = self._chunk_dir() / "tape"
+            self._rot_at = self.now() + self.rotate_every_s
 
     def discover(self) -> None:
         found = set()
@@ -123,6 +180,7 @@ class WideCapture:
                 found.add(sp)
         self.active = found
         self._disc_at = self.now()
+        self._sweep()
         log.info("discovery: %d sports with matches: %s", len(found), sorted(found))
 
     # -- one cycle ---------------------------------------------------------
@@ -135,6 +193,7 @@ class WideCapture:
         n = 0
         for sp in sorted(self.active):
             n += len(self._list(sp))
+        self._sweep()
         # pre-match board, staggered
         for sp in sorted(self.active):
             if t - self._line_at.get(sp, -1e18) >= self.line_every_s:
@@ -166,9 +225,11 @@ class WideCapture:
                 time.sleep(10)
             except Exception:
                 log.exception("cycle failed")
+            if self.now() >= self._rot_at:
+                self.rotate()
             time.sleep(max(0.0, interval_s - (time.time() - t0)))
-        self.tape.close()
-        self.write_summary()
+        self.tape.flush()
+        self.rotate(final=True)
 
     def summary(self) -> dict[str, Any]:
         rows = []
@@ -182,8 +243,8 @@ class WideCapture:
         return {"http": dict(self.c.stats), "tape_written": self.tape.written, "tape_skipped": self.tape.skipped,
                 "active_sports": sorted(self.active), "sports": rows}
 
-    def write_summary(self) -> Path:
-        p = self.out / "wide_summary.json"
+    def write_summary(self, where: Path | None = None) -> Path:
+        p = (where or self.out) / "wide_summary.json"
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(self.summary(), indent=1, ensure_ascii=False))
         return p

@@ -1,63 +1,72 @@
 name: wide
-# Short RAW capture of every sport on the board (same endpoints/tape format as the TT collector).
-# No signals, no Telegram, no trading: it only records, so edges outside table tennis can be searched from raw JSON.
+# 24/7 RAW capture of every sport on the board (same endpoints/tape format as the TT collector).
+# No signals, no Telegram, no trading. Same relay scheme as collector.yml:
+#  * every run starts its successor 20 min before its end (workflow_dispatch from GITHUB_TOKEN is allowed), so runs overlap and there is no hole;
+#  * the 15-minute cron is only a watchdog: it starts a run when no other wide run is active;
+#  * the capture length is what is left of the job timeout minus 5 min (a slow setup can no longer get the step cancelled);
+#  * every ~20 min the finished chunk is uploaded to the `wide` release (artifacts are not readable from the analysis side).
 on:
+  schedule:
+    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
+      chained:
+        description: "started by the previous run (hand-over)"
+        default: "false"
       minutes:
-        description: "capture length in minutes"
-        default: "30"
+        description: "max capture minutes (default: up to the job timeout)"
+        default: "345"
       game_budget:
         description: "full-ladder (GetGameZip) calls per cycle"
         default: "12"
 concurrency:
-  group: wide
+  group: wide-${{ github.run_id }}
   cancel-in-progress: false
 permissions:
   contents: write
+  actions: write
 jobs:
   wide:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 355
     env:
       GH_TOKEN: ${{ github.token }}
       BW_BASE_URLS: ${{ vars.BW_BASE_URLS }}
       BW_PROXY_URL: ${{ secrets.BW_PROXY_URL }}
     steps:
+      - name: Job clock
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Watchdog gate
+        id: gate
+        if: github.event_name == 'schedule' || inputs.chained != 'true'
+        run: |
+          others=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow wide.yml --limit 30 \
+            --json databaseId,status --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID and (.status==\"in_progress\" or .status==\"queued\"))] | length")
+          echo "other active wide runs: $others"
+          if [ "${others:-0}" -gt 0 ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
+        if: steps.gate.outputs.skip != 'true'
       - uses: actions/setup-python@v5
+        if: steps.gate.outputs.skip != 'true'
         with: { python-version: "3.12", cache: pip }
-      - run: pip install -e .
-      - name: Capture
-        run: python -m vectiq wide --minutes "${{ inputs.minutes }}" --game-budget "${{ inputs.game_budget }}" --out data/wide
-      - name: Summary
-        if: always()
+      - if: steps.gate.outputs.skip != 'true'
+        run: pip install -e .
+      - name: Capture, publish every 20 min, start the successor 20 min before the end
+        if: steps.gate.outputs.skip != 'true'
         run: |
-          python - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
-          import json, os
-          p = "data/wide/wide_summary.json"
-          if os.path.exists(p):
-              s = json.load(open(p))
-              print("http", s["http"], "tape", s["tape_written"], "/", s["tape_skipped"])
-              print("| sport | games | live | leagues | G17 | G2 | G15 | G62 | fails |\n|---|---|---|---|---|---|---|---|---|")
-              for r in s["sports"][:40]:
-                  print(f"| {r['sport']} | {r['distinct_games']} | {r['live_games']} | {r['leagues']} | {r['games_with_G17']} | {r['games_with_G2']} | {r['games_with_G15']} | {r['games_with_G62']} | {r['fail']} |")
-          else:
-              print("no summary (the capture failed before finishing)")
-          PY
-      - name: Publish raw tape as a release asset (readable from the analysis side; artifacts are not)
-        if: always()
-        run: |
-          if [ -d data/wide ]; then
-            tar -cf "wide-${{ github.run_id }}.tar" -C data wide
-            gh release view wide >/dev/null 2>&1 || gh release create wide --title "wide captures" --notes "Raw all-sports captures (tar of tape/*.jsonl.zst + wide_summary.json). Safe to delete old assets."
-            gh release upload wide "wide-${{ github.run_id }}.tar" --clobber
-          fi
-      - name: Upload raw tape
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: wide-${{ github.run_id }}
-          path: data/wide
-          retention-days: 14
-          if-no-files-found: ignore
+          WANT=${{ inputs.minutes || 345 }}
+          ELAPSED=$(( $(date +%s) - ${JOB_START:-$(date +%s)} ))
+          MIN=$(( (355*60 - ELAPSED - 300) / 60 )); [ "$MIN" -gt "$WANT" ] && MIN=$WANT; [ "$MIN" -lt 20 ] && MIN=20
+          CHAIN_AT=$(( MIN*60 - 1200 )); [ "$CHAIN_AT" -lt 60 ] && CHAIN_AT=60
+          echo "setup took ${ELAPSED}s -> capturing ${MIN} min, successor at ${CHAIN_AT}s"
+          python -m vectiq wide --minutes "$MIN" --game-budget "${{ inputs.game_budget || 12 }}" --out data/wide --publish &
+          PID=$!
+          START=$(date +%s); CHAINED=0
+          while kill -0 $PID 2>/dev/null; do
+            sleep 30
+            if [ $CHAINED -eq 0 ] && [ $(( $(date +%s) - START )) -ge $CHAIN_AT ]; then
+              gh workflow run wide.yml --repo "$GITHUB_REPOSITORY" -f chained=true || true
+              CHAINED=1
+            fi
+          done
+          wait $PID || true

@@ -4,6 +4,8 @@ Method (raw tape only): for each finished match take the first ladder seen (pre-
 pick the central line (over/under prices closest), and settle Under and Over at that price against the final total.
 Totals = goals/points: FS sum, or the sum of period points for set sports. Unit ROI (W=price-1, L=-1, push 0).
 Output: per sport and per league N, mean(final - line), ROI Under / Over with z, so only large-N rows are believed.
+A match counts as FINISHED only if the capture wrote a `gone` record for it (it left the live list for several polls);
+the tape stores records only on change, so "no recent record" does NOT mean finished (first screen, 8 Dec, got this wrong).
 Usage: python screen.py <dir with *.jsonl.zst (any depth)> [--min-n 30] [--end-guard-min 8]
 """
 from __future__ import annotations
@@ -47,8 +49,8 @@ def central_total(d: dict):
 def total_points(d: dict):
     sc = d.get("SC") or {}
     fs = sc.get("FS") or {}
-    if "S1" in fs and "S2" in fs and not (d.get("SI") in SET_SPORTS):
-        return int(fs["S1"]) + int(fs["S2"])
+    if fs and not (d.get("SI") in SET_SPORTS):          # the feed omits the key of a side with 0
+        return int(fs.get("S1", 0)) + int(fs.get("S2", 0))
     tot, seen = 0, False
     for p in sc.get("PS") or []:
         v = p.get("Value") or {}
@@ -63,7 +65,7 @@ SET_SPORTS = {10, 6, 4, 16, 29, 94, 200, 282}
 def main() -> None:
     ap = argparse.ArgumentParser(); ap.add_argument("root"); ap.add_argument("--min-n", type=int, default=30)
     ap.add_argument("--end-guard-min", type=float, default=8.0); a = ap.parse_args()
-    opened, last, meta = {}, {}, {}
+    opened, last, meta, gone = {}, {}, {}, set()
     t_end = 0
     for p in sorted(Path(a.root).rglob("*.jsonl.zst")):
         for r in read_tape(p):
@@ -73,6 +75,13 @@ def main() -> None:
                 ct = central_total(d)
                 if ct and r["k"] in ("line", "item", "game"):
                     opened[gid] = (t, *ct)
+            if r["k"] == "gone":
+                gone.add(gid)
+                tp = total_points({"SC": d.get("SC"), "SI": d.get("SI") or d.get("_sp")})
+                if tp is not None:
+                    last[gid] = (t, tp)
+                meta.setdefault(gid, (d.get("SI") or d.get("_sp"), "", d.get("LE") or d.get("L") or ""))
+                continue
             if r["k"] in ("item", "game"):
                 tp = total_points(d)
                 if tp is not None:
@@ -80,8 +89,8 @@ def main() -> None:
                 meta[gid] = (d.get("SI") or d.get("_sp"), d.get("SE") or "", d.get("LE") or d.get("L") or "")
     rows = defaultdict(list)
     for gid, (t0, line, po, pu) in opened.items():
-        if gid not in last or last[gid][0] > t_end - a.end_guard_min * 60_000:
-            continue                       # unfinished / still running at the end of the capture
+        if gid not in last or gid not in gone:
+            continue                       # not known to be finished
         fin = last[gid][1]
         sp, nm, lg = meta[gid]
         ru = 0.0 if fin == line else (pu - 1 if fin < line else -1.0)

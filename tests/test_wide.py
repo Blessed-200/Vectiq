@@ -41,8 +41,8 @@ def test_discovery_then_cycle_records_everything(tmp_path):
     w.step()                                   # normal cycle: list, line, one game call
     kinds = [c[0] for c in w.c.calls]
     assert "line" in kinds and kinds.count("game") == 1
-    w.tape.close(); w.write_summary()
-    recs = list(iter_tape(tmp_path / "tape"))
+    w.tape.flush(); w.write_summary()
+    recs = list(iter_tape(tmp_path))
     assert {r["k"] for r in recs} == {"item", "line", "game"}
     assert all(r["d"]["_sp"] == 3 for r in recs)
     s = w.summary()
@@ -58,3 +58,50 @@ def test_game_budget_rotates_least_recent(tmp_path):
     w.step(); t[0] += 20; w.step(); t[0] += 20; w.step()
     fetched = [c[1] for c in w.c.calls if c[0] == "game"]
     assert set(fetched) == {11, 12}            # both matches get their turn
+
+
+class VanishingClient(FakeClient):
+    """Sport 3 lists match 11 for the first polls, then it disappears (the match is over)."""
+    def __init__(self):
+        super().__init__(); self.n = 0
+
+    def live_list(self, sport=10, count=100, lng="es"):
+        if sport == 3:
+            self.n += 1
+            self.calls.append(("live", sport))
+            vals = [{"I": 11, "SC": {"FS": {"S1": 50, "S2": 40}}, "E": [{"G": 17, "T": 9, "C": 1.9, "P": 90.5}]}] if self.n <= 2 else []
+            return self._r({"Success": True, "Value": vals})
+        return super().live_list(sport, count, lng)
+
+
+def test_gone_record_marks_finished_match(tmp_path):
+    t = [1000.0]
+    w = WideCapture(VanishingClient(), tmp_path, sports={3: "Basketball", 4: "Tennis"}, game_budget=0, absent_polls=2,
+                    rediscover_s=1e9, clock=lambda: t[0])
+    for _ in range(6):                           # discovery, then cycles; the match vanishes after poll 2
+        w.step(); t[0] += 20
+    w.tape.flush()
+    gone = [r for r in iter_tape(tmp_path) if r["k"] == "gone"]
+    assert len(gone) == 1 and gone[0]["id"] == 11
+    assert gone[0]["d"]["SC"]["FS"] == {"S1": 50, "S2": 40}      # the last known state travels with the marker
+
+
+def test_failed_list_does_not_mark_matches_gone(tmp_path):
+    t = [1000.0]
+    c = FakeClient()
+    w = WideCapture(c, tmp_path, sports={3: "Basketball"}, game_budget=0, absent_polls=1, rediscover_s=1e9, clock=lambda: t[0])
+    w.step(); t[0] += 20
+    c.live_list = lambda sport=10, count=100, lng="es": Response(False, 500, None, 1.0, 0, 1_700_000_000_000, "http 500")
+    w.step(); w.step(); w.tape.flush()
+    assert not [r for r in iter_tape(tmp_path) if r["k"] == "gone"]
+
+
+def test_rotation_hands_each_chunk_to_the_publisher(tmp_path):
+    t = [1000.0]
+    got = []
+    w = WideCapture(FakeClient(), tmp_path, sports={3: "Basketball"}, game_budget=0, rotate_every_s=30,
+                    on_chunk=lambda d: got.append(d), clock=lambda: t[0])
+    w.step(); t[0] += 40; w.rotate(); w.step(); t[0] += 20
+    w.rotate(final=True)
+    assert len(got) == 2 and got[0] != got[1]
+    assert (got[1] / "wide_summary.json").exists()
