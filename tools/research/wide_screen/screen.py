@@ -65,7 +65,7 @@ SET_SPORTS = {10, 6, 4, 16, 29, 94, 200, 282}
 def main() -> None:
     ap = argparse.ArgumentParser(); ap.add_argument("root"); ap.add_argument("--min-n", type=int, default=30)
     ap.add_argument("--end-guard-min", type=float, default=8.0); a = ap.parse_args()
-    opened, last, meta, gone = {}, {}, {}, set()
+    opened, last, meta, gone, lastts = {}, {}, {}, set(), {}
     t_end = 0
     for p in sorted(Path(a.root).rglob("*.jsonl.zst")):
         for r in read_tape(p):
@@ -74,9 +74,10 @@ def main() -> None:
             if gid not in opened:
                 ct = central_total(d)
                 if ct and r["k"] in ("line", "item", "game"):
-                    opened[gid] = (t, *ct)
+                    opened[gid] = (t, *ct, (d.get("SC") or {}).get("TS") or 0)
             if r["k"] == "gone":
                 gone.add(gid)
+                lastts[gid] = (d.get("SC") or {}).get("TS")
                 tp = total_points({"SC": d.get("SC"), "SI": d.get("SI") or d.get("_sp")})
                 if tp is not None:
                     last[gid] = (t, tp)
@@ -87,10 +88,24 @@ def main() -> None:
                 if tp is not None:
                     last[gid] = (t, tp)
                 meta[gid] = (d.get("SI") or d.get("_sp"), d.get("SE") or "", d.get("LE") or d.get("L") or "")
+    # A match that leaves the list is not necessarily over: some are withdrawn early or never start (their last
+    # state is a partial score, which fakes an Under edge). Completeness is judged per league from the match
+    # clock: the league's full length D = 80th percentile of the last clock of its matches; a match counts only
+    # if its last clock >= 0.97 D and the ladder was read in the first 20 % of the clock.
+    byleague = defaultdict(list)
+    for gid in gone:
+        if isinstance(lastts.get(gid), (int, float)) and gid in meta:
+            byleague[(meta[gid][0], meta[gid][2])].append(lastts[gid])
+    D = {k: sorted(v)[int(0.8 * (len(v) - 1))] for k, v in byleague.items() if len(v) >= 10}
     rows = defaultdict(list)
-    for gid, (t0, line, po, pu) in opened.items():
+    for gid, (t0, line, po, pu, ts0) in opened.items():
         if gid not in last or gid not in gone:
             continue                       # not known to be finished
+        key = (meta[gid][0], meta[gid][2])
+        if key not in D or D[key] <= 0 or not isinstance(lastts.get(gid), (int, float)):
+            continue                       # no match clock: cannot tell complete from truncated
+        if lastts[gid] < 0.97 * D[key] or ts0 > 0.2 * D[key]:
+            continue
         fin = last[gid][1]
         sp, nm, lg = meta[gid]
         ru = 0.0 if fin == line else (pu - 1 if fin < line else -1.0)

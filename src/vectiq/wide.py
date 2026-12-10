@@ -69,7 +69,7 @@ def _groups(item: dict[str, Any]) -> set[int]:
 class WideCapture:
     def __init__(self, client: BetwinnerClient, out: Path, *, sports: dict[int, str] | None = None,
                  game_budget: int = 12, rediscover_s: float = 600.0, line_every_s: float = 300.0,
-                 absent_polls: int = 3, rotate_every_s: float = 1200.0,
+                 absent_polls: int = 3, rotate_every_s: float = 1200.0, results_budget: int = 4,
                  on_chunk: Callable[[Path], None] | None = None,
                  clock: Callable[[], float] = time.time) -> None:
         self.c = client
@@ -84,6 +84,8 @@ class WideCapture:
         self._seen: set[int] = set()
         self._ok_sports: set[int] = set()
         self._ms = 0
+        self.results_budget = results_budget
+        self.res_due: dict[tuple[int, int], list[float]] = {}   # (league id, day start) -> unix times at which to ask the results service
         self.game_budget, self.rediscover_s, self.line_every_s = game_budget, rediscover_s, line_every_s
         self.now = clock
         self.active: set[int] = set()
@@ -146,12 +148,34 @@ class WideCapture:
             self.miss[gid] = self.miss.get(gid, 0) + 1
             if self.miss[gid] >= self.absent_polls:
                 sc = it.get("SC") or {}
-                self.tape.append("gone", gid, {"_sp": it.get("_sp"), "SI": it.get("SI"), "LE": it.get("LE"), "L": it.get("L"),
+                li, st = it.get("LI"), it.get("S")
+                if isinstance(li, int) and isinstance(st, int):
+                    d0 = st - st % 86400
+                    self.res_due.setdefault((li, d0), [self.now() + 240, self.now() + 2400])
+                self.tape.append("gone", gid, {"_sp": it.get("_sp"), "SI": it.get("SI"), "LE": it.get("LE"), "L": it.get("L"), "LI": li,
                                                "last_ms": ms, "SC": sc, "S": it.get("S")}, self._ms or ms)
                 del self.items[gid]
                 self.miss.pop(gid, None)
         self._seen.clear()
         self._ok_sports.clear()
+
+    def _results(self) -> None:
+        """Authoritative finals: ask the results service for leagues whose matches just ended (at +4 min and +40 min).
+
+        Written as `result` records so the tape-derived final scores can be verified against the house's own settlement."""
+        n = 0
+        for key in sorted(self.res_due, key=lambda k: self.res_due[k][0]):
+            due = self.res_due[key]
+            if not due or due[0] > self.now() or n >= self.results_budget:
+                continue
+            n += 1
+            due.pop(0)
+            li, d0 = key
+            r = self.c.results(li, d0, d0 + 86400)
+            if r.ok and r.payload:
+                self.tape.append("result", li, {"LI": li, "day": d0, "payload": r.payload}, r.fetched_ms)
+            if not due:
+                del self.res_due[key]
 
     def rotate(self, final: bool = False) -> None:
         """Close the current chunk (own folder) so it can be published, and start a new one."""
@@ -194,6 +218,7 @@ class WideCapture:
         for sp in sorted(self.active):
             n += len(self._list(sp))
         self._sweep()
+        self._results()
         # pre-match board, staggered
         for sp in sorted(self.active):
             if t - self._line_at.get(sp, -1e18) >= self.line_every_s:

@@ -105,3 +105,31 @@ def test_rotation_hands_each_chunk_to_the_publisher(tmp_path):
     w.rotate(final=True)
     assert len(got) == 2 and got[0] != got[1]
     assert (got[1] / "wide_summary.json").exists()
+
+
+class ResultsClient(VanishingClient):
+    def __init__(self):
+        super().__init__(); self.res_calls = []
+
+    def live_list(self, sport=10, count=100, lng="es"):
+        r = super().live_list(sport, count, lng)
+        if sport == 3 and r.payload and r.payload["Value"]:
+            r.payload["Value"][0].update({"LI": 555, "S": 1_800_000_123})
+        return r
+
+    def results(self, champ_id, date_from, date_to, lng="es"):
+        self.res_calls.append((champ_id, date_from, date_to))
+        return self._r({"count": 1, "items": [{"id": 11, "score": "50:40"}]})
+
+
+def test_results_service_is_asked_for_finished_leagues(tmp_path):
+    t = [1000.0]
+    c = ResultsClient()
+    w = WideCapture(c, tmp_path, sports={3: "Basketball"}, game_budget=0, absent_polls=2, rediscover_s=1e9, clock=lambda: t[0])
+    for _ in range(5):
+        w.step(); t[0] += 20
+    assert not c.res_calls                                    # too early: waits 4 min after the match left the list
+    t[0] += 300; w.step()
+    assert c.res_calls == [(555, 1_800_000_123 - 1_800_000_123 % 86400, 1_800_000_123 - 1_800_000_123 % 86400 + 86400)]
+    w.tape.flush()
+    assert [r for r in iter_tape(tmp_path) if r["k"] == "result"][0]["d"]["payload"]["items"][0]["score"] == "50:40"
