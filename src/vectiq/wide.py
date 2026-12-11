@@ -55,6 +55,10 @@ SPORT_IDS: dict[int, str] = {
     327: "Esports Ski Jumping",
 }
 
+# Not captured: table tennis (the TT collector already records it) and pure RNG / casino 'sports' (cards, roulette, lotteries):
+# their price is the exact house edge by construction, there is nothing to find and they cost calls and tape space.
+EXCLUDED: frozenset[int] = frozenset({10, 82, 198, 268, 254, 146, 153, 167, 188, 236, 257, 258, 284, 287, 274, 301, 292, 199, 306, 304})
+
 LADDER_GROUPS = (17, 2, 15, 62)   # totals, handicap, individual totals (same codes as in the TT tape)
 
 
@@ -73,7 +77,7 @@ class WideCapture:
                  on_chunk: Callable[[Path], None] | None = None,
                  clock: Callable[[], float] = time.time) -> None:
         self.c = client
-        self.sports = dict(sports or SPORT_IDS)
+        self.sports = {k: v for k, v in dict(sports or SPORT_IDS).items() if sports is not None or k not in EXCLUDED}
         self.out = Path(out)
         self.chunk_n = 0
         self.tape = TapeWriter(self._chunk_dir() / "tape", flush_every=2000)
