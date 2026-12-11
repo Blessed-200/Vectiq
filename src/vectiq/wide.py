@@ -69,7 +69,7 @@ def _groups(item: dict[str, Any]) -> set[int]:
 class WideCapture:
     def __init__(self, client: BetwinnerClient, out: Path, *, sports: dict[int, str] | None = None,
                  game_budget: int = 12, rediscover_s: float = 600.0, line_every_s: float = 300.0,
-                 absent_polls: int = 3, rotate_every_s: float = 1200.0, results_budget: int = 4,
+                 absent_polls: int = 3, rotate_every_s: float = 1200.0, results_budget: int = 4, line_count: int = 1500,
                  on_chunk: Callable[[Path], None] | None = None,
                  clock: Callable[[], float] = time.time) -> None:
         self.c = client
@@ -85,6 +85,8 @@ class WideCapture:
         self._ok_sports: set[int] = set()
         self._ms = 0
         self.results_budget = results_budget
+        self.line_count = line_count
+        self.line_mix: dict[int, dict[str, int]] = {}   # sport -> {'main': n, 'sub': n} items seen on the pre-match board
         self.res_due: dict[tuple[int, int], list[float]] = {}   # (league id, day start) -> unix times at which to ask the results service
         self.game_budget, self.rediscover_s, self.line_every_s = game_budget, rediscover_s, line_every_s
         self.now = clock
@@ -102,7 +104,12 @@ class WideCapture:
         return self.out / f"chunk_{int(time.time())}_{self.chunk_n:04d}"
 
     def _list(self, sport: int, line: bool = False) -> list[dict[str, Any]]:
-        r = self.c.line_list(sport, 400) if line else self.c.live_list(sport, 250)
+        if line:
+            r = self.c.line_list(sport, self.line_count)
+            if not (r.ok and r.payload) and self.line_count != 400:
+                r = self.c.line_list(sport, 400)               # the big count was refused: fall back
+        else:
+            r = self.c.live_list(sport, 250)
         st = self.stat[sport]
         st["calls"] += 1
         st["bytes"] += r.size
@@ -119,6 +126,8 @@ class WideCapture:
             self.tape.append("line" if line else "item", gid, it, r.fetched_ms)
             if line:
                 st["line_games"].add(gid)
+                mix = self.line_mix.setdefault(sport, {"main": 0, "sub": 0})
+                mix["sub" if it.get("TN") else "main"] += 1
                 continue
             self._seen.add(gid)
             self.items[gid] = (r.fetched_ms, it)
@@ -265,7 +274,7 @@ class WideCapture:
                 "leagues": len(st["leagues"]), "game_calls": st["game_calls"], "line_games": len(st["line_games"]),
                 **{f"games_with_G{g}": len(st["with_groups"][g]) for g in LADDER_GROUPS},
             })
-        return {"http": dict(self.c.stats), "tape_written": self.tape.written, "tape_skipped": self.tape.skipped,
+        return {"line_mix": self.line_mix, "http": dict(self.c.stats), "tape_written": self.tape.written, "tape_skipped": self.tape.skipped,
                 "active_sports": sorted(self.active), "sports": rows}
 
     def write_summary(self, where: Path | None = None) -> Path:
