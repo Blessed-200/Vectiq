@@ -5,6 +5,10 @@ on:
     inputs:
       days:
         default: "60"
+      champs:
+        default: ""
+      out:
+        default: "bad_history.json"
 permissions:
   contents: write
 jobs:
@@ -15,10 +19,12 @@ jobs:
       BW_BASE_URLS: ${{ vars.BW_BASE_URLS }}
       BW_PROXY_URL: ${{ secrets.BW_PROXY_URL }}
       GH_TOKEN: ${{ github.token }}
+      BH_CHAMPS: ${{ inputs.champs }}
+      BH_OUT: ${{ inputs.out || 'bad_history.json' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - run: pip install -e .
       - run: python tools/bad_history.py "${{ inputs.days || 60 }}"
-      - run: gh release upload wide bad_history.json --clobber
+      - run: gh release upload wide "${BH_OUT:-bad_history.json}" --clobber
