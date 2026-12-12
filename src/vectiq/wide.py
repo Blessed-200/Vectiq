@@ -59,6 +59,26 @@ SPORT_IDS: dict[int, str] = {
 # their price is the exact house edge by construction, there is nothing to find and they cost calls and tape space.
 EXCLUDED: frozenset[int] = frozenset({10, 82, 198, 268, 254, 146, 153, 167, 188, 236, 257, 258, 284, 287, 274, 301, 292, 199, 306, 304})
 
+# PAR mode (set-total parity, group 22 / T183 "total of the set is EVEN"): point-set sports where the house prices EVEN at ~2.3-2.5 while
+# the real frequency is 58-64 % (see docs/PLAN_04_12.md, "Paridad por set"). Only these sports/leagues get the pre-match detail fetch.
+PAR_SPORTS: dict[int, str] = {10: "Table Tennis", 16: "Badminton", 6: "Volleyball", 91: "Esports Basketball", 115: "Esports American Football"}
+
+
+def par_ok(sport: int, league: str) -> bool:
+    lg = (league or "").lower()
+    if sport == 10:
+        return True
+    if sport == 16:
+        return lg.startswith("cb 26") and "women" not in lg and "mujeres" not in lg
+    if sport == 115:
+        return "cyber" in lg
+    if sport == 6:
+        return "vca" in lg or "cbv" in lg
+    if sport == 91:
+        return "3x3" in lg or "1x1" in lg
+    return False
+
+
 LADDER_GROUPS = (17, 2, 15, 62)   # totals, handicap, individual totals (same codes as in the TT tape)
 
 
@@ -74,7 +94,7 @@ class WideCapture:
     def __init__(self, client: BetwinnerClient, out: Path, *, sports: dict[int, str] | None = None,
                  game_budget: int = 12, rediscover_s: float = 600.0, line_every_s: float = 300.0,
                  absent_polls: int = 3, rotate_every_s: float = 1200.0, results_budget: int = 4, line_count: int = 1500,
-                 on_chunk: Callable[[Path], None] | None = None,
+                 on_chunk: Callable[[Path], None] | None = None, prematch_s: float = 0.0, max_prematch: int = 40,
                  clock: Callable[[], float] = time.time) -> None:
         self.c = client
         self.sports = {k: v for k, v in dict(sports or SPORT_IDS).items() if sports is not None or k not in EXCLUDED}
@@ -93,6 +113,8 @@ class WideCapture:
         self.line_mix: dict[int, dict[str, int]] = {}   # sport -> {'main': n, 'sub': n} items seen on the pre-match board
         self.res_due: dict[tuple[int, int], list[float]] = {}   # (league id, day start) -> unix times at which to ask the results service
         self.game_budget, self.rediscover_s, self.line_every_s = game_budget, rediscover_s, line_every_s
+        self.prematch_s, self.max_prematch = prematch_s, max_prematch
+        self._par_done: set[int] = set()
         self.now = clock
         self.active: set[int] = set()
         self._disc_at = -1e18
@@ -232,6 +254,9 @@ class WideCapture:
             n += len(self._list(sp))
         self._sweep()
         self._results()
+        if self.prematch_s > 0:
+            self._par_fetch()
+            return n
         # pre-match board, staggered
         for sp in sorted(self.active):
             if t - self._line_at.get(sp, -1e18) >= self.line_every_s:
@@ -251,6 +276,29 @@ class WideCapture:
                 for g in {ge.get("G") for ge in v.get("GE") or []} & set(LADDER_GROUPS):
                     st["with_groups"][g].add(gid)
         return n
+
+    def _par_fetch(self) -> None:
+        """PAR mode: one GetGameZip per target match, as soon as it starts within `prematch_s` (earliest quotes the bettor could take)."""
+        now_s = (self._ms / 1000.0) if self._ms else self.now()
+        due = []
+        for gid, sp in self.live.items():
+            if gid in self._par_done:
+                continue
+            it = self.items.get(gid, (0, {}))[1]
+            start = it.get("S")
+            if not start or not par_ok(sp, str(it.get("LE") or it.get("L") or "")):
+                continue
+            if 15 < start - now_s <= self.prematch_s:
+                due.append((start, gid))
+        for _, gid in sorted(due)[: self.max_prematch]:
+            self._par_done.add(gid)
+            r = self.c.game(gid)
+            st = self.stat[self.live[gid]]
+            st["game_calls"] += 1
+            if r.ok and r.payload and r.payload.get("Value"):
+                v = r.payload["Value"]
+                v["_sp"] = self.live[gid]
+                self.tape.append("game", gid, v, r.fetched_ms)
 
     def run(self, minutes: float, interval_s: float = 10.0) -> None:
         end = self.now() + minutes * 60

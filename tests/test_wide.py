@@ -133,3 +133,27 @@ def test_results_service_is_asked_for_finished_leagues(tmp_path):
     assert c.res_calls == [(555, 1_800_000_123 - 1_800_000_123 % 86400, 1_800_000_123 - 1_800_000_123 % 86400 + 86400)]
     w.tape.flush()
     assert [r for r in iter_tape(tmp_path) if r["k"] == "result"][0]["d"]["payload"]["items"][0]["score"] == "50:40"
+
+
+class ParClient(FakeClient):
+    """Badminton board: a CB 26 match starting in 5 min, one starting in 40 min, a women's CB match in 5 min, a real tournament in 5 min."""
+    def live_list(self, sport=10, count=100, lng="es"):
+        self.calls.append(("live", sport))
+        if sport == 16:
+            now = 1_700_000_000
+            return self._r({"Success": True, "Value": [
+                {"I": 31, "LE": "CB 26. Champions League", "S": now + 300, "SC": {}, "E": []},
+                {"I": 32, "LE": "CB 26. Champions League", "S": now + 2400, "SC": {}, "E": []},
+                {"I": 33, "LE": "CB 26. Champions League. Women", "S": now + 300, "SC": {}, "E": []},
+                {"I": 34, "LE": "Odisha Masters", "S": now + 300, "SC": {}, "E": []}]})
+        return self._r({"Success": True, "Value": []})
+
+
+def test_par_mode_fetches_each_target_match_once_inside_the_window(tmp_path):
+    from vectiq.wide import PAR_SPORTS
+    t = [1000.0]
+    w = WideCapture(ParClient(), tmp_path, sports={16: PAR_SPORTS[16]}, prematch_s=900, line_every_s=1e18, clock=lambda: t[0])
+    w.step(); t[0] += 20; w.step(); t[0] += 20; w.step()
+    fetched = [c[1] for c in w.c.calls if c[0] == "game"]
+    assert fetched == [31]                       # only the men's CB match inside the window, and only once
+    assert not [c for c in w.c.calls if c[0] == "line"]

@@ -1,0 +1,72 @@
+name: par
+# 24/7 PAR shadow capture: pre-match GetGameZip (set markets) of the point-set sports where "set total EVEN" (G22/T183) is mispriced; uploads to release `par`. No Telegram, no trading.
+# No signals, no Telegram, no trading. Same relay scheme as collector.yml:
+#  * every run starts its successor 20 min before its end (workflow_dispatch from GITHUB_TOKEN is allowed), so runs overlap and there is no hole;
+#  * the 15-minute cron is only a watchdog: it starts a run when no other par run is active;
+#  * the capture length is what is left of the job timeout minus 5 min (a slow setup can no longer get the step cancelled);
+#  * every ~20 min the finished chunk is uploaded to the `par` release (artifacts are not readable from the analysis side).
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      chained:
+        description: "started by the previous run (hand-over)"
+        default: "false"
+      minutes:
+        description: "max capture minutes (default: up to the job timeout)"
+        default: "345"
+      game_budget:
+        description: "full-ladder (GetGameZip) calls per cycle"
+        default: "12"
+concurrency:
+  group: par-${{ github.run_id }}
+  cancel-in-progress: false
+permissions:
+  contents: write
+  actions: write
+jobs:
+  par:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BW_BASE_URLS: ${{ vars.BW_BASE_URLS }}
+      BW_PROXY_URL: ${{ secrets.BW_PROXY_URL }}
+    steps:
+      - name: Job clock
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Watchdog gate
+        id: gate
+        if: github.event_name == 'schedule' || inputs.chained != 'true'
+        run: |
+          others=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow par.yml --limit 30 \
+            --json databaseId,status --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID and (.status==\"in_progress\" or .status==\"queued\"))] | length")
+          echo "other active par runs: $others"
+          if [ "${others:-0}" -gt 0 ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.skip != 'true'
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.skip != 'true'
+        with: { python-version: "3.12", cache: pip }
+      - if: steps.gate.outputs.skip != 'true'
+        run: pip install -e .
+      - name: Capture, publish every 20 min, start the successor 20 min before the end
+        if: steps.gate.outputs.skip != 'true'
+        run: |
+          WANT=${{ inputs.minutes || 345 }}
+          ELAPSED=$(( $(date +%s) - ${JOB_START:-$(date +%s)} ))
+          MIN=$(( (355*60 - ELAPSED - 300) / 60 )); [ "$MIN" -gt "$WANT" ] && MIN=$WANT; [ "$MIN" -lt 20 ] && MIN=20
+          CHAIN_AT=$(( MIN*60 - 1200 )); [ "$CHAIN_AT" -lt 60 ] && CHAIN_AT=60
+          echo "setup took ${ELAPSED}s -> capturing ${MIN} min, successor at ${CHAIN_AT}s"
+          python -m vectiq wide --par --minutes "$MIN" --out data/par --publish &
+          PID=$!
+          START=$(date +%s); CHAINED=0
+          while kill -0 $PID 2>/dev/null; do
+            sleep 30
+            if [ $CHAINED -eq 0 ] && [ $(( $(date +%s) - START )) -ge $CHAIN_AT ]; then
+              gh workflow run par.yml --repo "$GITHUB_REPOSITORY" -f chained=true || true
+              CHAINED=1
+            fi
+          done
+          wait $PID || true
