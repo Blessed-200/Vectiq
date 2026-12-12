@@ -1,0 +1,24 @@
+name: bad_history
+# One-off research pull: finished badminton results of the known leagues (results service), uploaded to release `wide`.
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        default: "60"
+permissions:
+  contents: write
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      BW_BASE_URLS: ${{ vars.BW_BASE_URLS }}
+      BW_PROXY_URL: ${{ secrets.BW_PROXY_URL }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -e .
+      - run: python tools/bad_history.py "${{ inputs.days || 60 }}"
+      - run: gh release upload wide bad_history.json --clobber
