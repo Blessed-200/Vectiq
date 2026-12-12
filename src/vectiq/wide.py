@@ -95,6 +95,7 @@ class WideCapture:
                  game_budget: int = 12, rediscover_s: float = 600.0, line_every_s: float = 300.0,
                  absent_polls: int = 3, rotate_every_s: float = 1200.0, results_budget: int = 4, line_count: int = 1500,
                  on_chunk: Callable[[Path], None] | None = None, prematch_s: float = 0.0, max_prematch: int = 40,
+                 on_par: Callable[[int, dict[str, Any], int, list[dict[str, Any]], float], None] | None = None,
                  clock: Callable[[], float] = time.time) -> None:
         self.c = client
         self.sports = {k: v for k, v in dict(sports or SPORT_IDS).items() if sports is not None or k not in EXCLUDED}
@@ -113,7 +114,7 @@ class WideCapture:
         self.line_mix: dict[int, dict[str, int]] = {}   # sport -> {'main': n, 'sub': n} items seen on the pre-match board
         self.res_due: dict[tuple[int, int], list[float]] = {}   # (league id, day start) -> unix times at which to ask the results service
         self.game_budget, self.rediscover_s, self.line_every_s = game_budget, rediscover_s, line_every_s
-        self.prematch_s, self.max_prematch = prematch_s, max_prematch
+        self.prematch_s, self.max_prematch, self.on_par = prematch_s, max_prematch, on_par
         self._par_done: set[int] = set()
         self.now = clock
         self.active: set[int] = set()
@@ -299,6 +300,14 @@ class WideCapture:
                 v = r.payload["Value"]
                 v["_sp"] = self.live[gid]
                 self.tape.append("game", gid, v, r.fetched_ms)
+                if self.on_par is not None:
+                    try:
+                        from vectiq import par
+                        bets = par.evaluate(v, self.live[gid])
+                        if bets:
+                            self.on_par(gid, v, self.live[gid], bets, (float(v.get("S") or 0) - r.fetched_ms / 1000.0) / 60.0)
+                    except Exception:  # an alert problem must never stop the capture
+                        log.exception("par hook failed for %s", gid)
 
     def run(self, minutes: float, interval_s: float = 10.0) -> None:
         end = self.now() + minutes * 60

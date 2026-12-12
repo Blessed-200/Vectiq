@@ -33,6 +33,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       BW_BASE_URLS: ${{ vars.BW_BASE_URLS }}
       BW_PROXY_URL: ${{ secrets.BW_PROXY_URL }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      PAR_MIN_EV: ${{ vars.PAR_MIN_EV || '0.20' }}
+      PAR_MAX_HOUR: ${{ vars.PAR_MAX_HOUR || '24' }}
     steps:
       - name: Job clock
         run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -59,7 +63,8 @@ jobs:
           MIN=$(( (355*60 - ELAPSED - 300) / 60 )); [ "$MIN" -gt "$WANT" ] && MIN=$WANT; [ "$MIN" -lt 20 ] && MIN=20
           CHAIN_AT=$(( MIN*60 - 1200 )); [ "$CHAIN_AT" -lt 60 ] && CHAIN_AT=60
           echo "setup took ${ELAPSED}s -> capturing ${MIN} min, successor at ${CHAIN_AT}s"
-          python -m vectiq wide --par --minutes "$MIN" --out data/par --publish &
+          ALERT=""; [ "${{ vars.PAR_ALERT }}" != "0" ] && ALERT="--alert-minutes $(( CHAIN_AT / 60 ))"
+          python -m vectiq wide --par $ALERT --minutes "$MIN" --out data/par --publish &
           PID=$!
           START=$(date +%s); CHAINED=0
           while kill -0 $PID 2>/dev/null; do

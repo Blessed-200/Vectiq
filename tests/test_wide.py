@@ -157,3 +157,36 @@ def test_par_mode_fetches_each_target_match_once_inside_the_window(tmp_path):
     fetched = [c[1] for c in w.c.calls if c[0] == "game"]
     assert fetched == [31]                       # only the men's CB match inside the window, and only once
     assert not [c for c in w.c.calls if c[0] == "line"]
+
+
+def _par_game(gid):
+    def ge(g, es): return {"G": g, "E": [[{"T": t, "C": c} for t, c in es]]}
+    sets = [{"PN": f"{k} Set", "GE": [ge(22, [(182, 1.57), (183, 2.40)]), ge(1, [(1, 1.9), (3, 1.9)])]} for k in (1, 2)]
+    return {"I": gid, "O1": "A", "O2": "B", "LE": "Masters. Russia", "S": 1_700_000_300, "GE": [], "SG": sets, "SC": {}}
+
+
+class ParTT(FakeClient):
+    def live_list(self, sport=10, count=100, lng="es"):
+        self.calls.append(("live", sport))
+        if sport == 10:
+            return self._r({"Success": True, "Value": [{"I": 41, "LE": "Masters. Russia", "S": 1_700_000_300, "SC": {}, "E": []}]})
+        return self._r({"Success": True, "Value": []})
+
+    def game(self, gid, lng="es"):
+        self.calls.append(("game", gid))
+        return self._r({"Success": True, "Value": _par_game(gid)})
+
+
+def test_par_evaluate_and_hook(tmp_path):
+    from vectiq import par
+    bets = par.evaluate(_par_game(1), 10)
+    assert [b["set"] for b in bets] == [1, 2] and bets[0]["price"] == 2.40
+    assert 0.62 < bets[0]["p"] < 0.64 and 0.5 < bets[0]["ev"] < 0.53            # 2.40 x 0.633 - 1
+    assert "PAR" in par.format_alert(_par_game(1), 10, bets, 5.0) and "@2.40" in par.format_alert(_par_game(1), 10, bets, 5.0)
+    assert par.evaluate({"SG": [{"PN": "1 Set", "GE": [{"G": 22, "E": [[{"T": 183, "C": 1.9}]]}]}]}, 10) == []   # price below 2.0: no bet
+    got = []
+    t = [1000.0]
+    w = WideCapture(ParTT(), tmp_path, sports={10: "TT"}, prematch_s=900, line_every_s=1e18, clock=lambda: t[0],
+                    on_par=lambda gid, game, sp, b, mins: got.append((gid, sp, len(b), round(mins))))
+    w.step(); t[0] += 20; w.step(); t[0] += 20; w.step()
+    assert got == [(41, 10, 2, 5)]                                                # alerted once, 5 min before the start
