@@ -1,0 +1,20 @@
+name: esoccer_probe
+# One-off research probe: where the human-gamer Esoccer leagues live in the feed. Uploads esoccer_probe.json to release `wide`.
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BW_BASE_URLS: ${{ vars.BW_BASE_URLS }}
+      BW_PROXY_URL: ${{ secrets.BW_PROXY_URL }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -e .
+      - run: python tools/esoccer_probe.py
+      - run: gh release upload wide esoccer_probe.json --clobber
