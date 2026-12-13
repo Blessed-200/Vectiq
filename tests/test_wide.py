@@ -155,7 +155,7 @@ def test_par_mode_fetches_each_target_match_once_inside_the_window(tmp_path):
     w = WideCapture(ParClient(), tmp_path, sports={16: PAR_SPORTS[16]}, prematch_s=900, line_every_s=1e18, clock=lambda: t[0])
     w.step(); t[0] += 20; w.step(); t[0] += 20; w.step()
     fetched = [c[1] for c in w.c.calls if c[0] == "game"]
-    assert fetched == [31]                       # only the men's CB match inside the window, and only once
+    assert fetched == [31, 34]                   # men's CB + the real tournament inside the window (not the women's CB, not the one in 40 min), once each
     assert not [c for c in w.c.calls if c[0] == "line"]
 
 
