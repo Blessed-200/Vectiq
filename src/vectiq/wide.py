@@ -77,7 +77,9 @@ def par_ok(sport: int, league: str) -> bool:
     if sport in (10, 85, 89, 144, 103, 101, 145, 143, 128, 116, 94, 200, 219, 130, 86, 109):
         return True
     if sport == 16:
-        return lg.startswith("cb 26") and "women" not in lg and "mujeres" not in lg
+        if lg.startswith("cb 26"):                                   # virtual Champions League: men only (women has no results service)
+            return "women" not in lg and "mujeres" not in lg
+        return bool(lg)                                              # real BWF tournaments: capture too (house may price real players worse)
     if sport == 115:
         return "cyber" in lg
     if sport == 6:
