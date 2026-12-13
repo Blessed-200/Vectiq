@@ -61,12 +61,16 @@ EXCLUDED: frozenset[int] = frozenset({10, 82, 198, 268, 254, 146, 153, 167, 188,
 
 # PAR mode (set-total parity, group 22 / T183 "total of the set is EVEN"): point-set sports where the house prices EVEN at ~2.3-2.5 while
 # the real frequency is 58-64 % (see docs/PLAN_04_12.md, "Paridad por set"). Only these sports/leagues get the pre-match detail fetch.
-PAR_SPORTS: dict[int, str] = {10: "Table Tennis", 16: "Badminton", 6: "Volleyball", 91: "Esports Basketball", 115: "Esports American Football"}
+PAR_SPORTS: dict[int, str] = {10: "Table Tennis", 16: "Badminton", 6: "Volleyball", 91: "Esports Basketball", 115: "Esports American Football",
+                              85: "FIFA"}   # 85 (Esoccer): pre-match detail kept for research only (no alert: see vectiq.par.NAMES)
+
+
+PAR_ALERT = frozenset({10, 16, 6, 91, 115})
 
 
 def par_ok(sport: int, league: str) -> bool:
     lg = (league or "").lower()
-    if sport == 10:
+    if sport in (10, 85):
         return True
     if sport == 16:
         return lg.startswith("cb 26") and "women" not in lg and "mujeres" not in lg
@@ -300,7 +304,7 @@ class WideCapture:
                 v = r.payload["Value"]
                 v["_sp"] = self.live[gid]
                 self.tape.append("game", gid, v, r.fetched_ms)
-                if self.on_par is not None:
+                if self.on_par is not None and self.live[gid] in PAR_ALERT:
                     try:
                         from vectiq import par
                         bets = par.evaluate(v, self.live[gid])
