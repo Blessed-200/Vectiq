@@ -177,8 +177,10 @@ class ParTT(FakeClient):
         return self._r({"Success": True, "Value": _par_game(gid)})
 
 
-def test_par_evaluate_and_hook(tmp_path):
-    from vectiq import par
+def test_par_evaluate_and_hook(tmp_path, monkeypatch):
+    from vectiq import par, wide as wide_mod
+    assert wide_mod.PAR_ALERT == frozenset()                                       # no sport alerts by default (mapping retracted)
+    monkeypatch.setattr(wide_mod, "PAR_ALERT", frozenset({10}))                    # the hook mechanism itself still works when enabled
     bets = par.evaluate(_par_game(1), 10)
     assert [b["set"] for b in bets] == [1, 2] and bets[0]["price"] == 2.40
     assert 0.62 < bets[0]["p"] < 0.64 and 0.5 < bets[0]["ev"] < 0.53            # 2.40 x 0.633 - 1

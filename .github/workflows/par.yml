@@ -63,7 +63,7 @@ jobs:
           MIN=$(( (355*60 - ELAPSED - 300) / 60 )); [ "$MIN" -gt "$WANT" ] && MIN=$WANT; [ "$MIN" -lt 20 ] && MIN=20
           CHAIN_AT=$(( MIN*60 - 1200 )); [ "$CHAIN_AT" -lt 60 ] && CHAIN_AT=60
           echo "setup took ${ELAPSED}s -> capturing ${MIN} min, successor at ${CHAIN_AT}s"
-          ALERT=""; [ "${{ vars.PAR_ALERT }}" = "1" ] && ALERT="--alert-minutes $(( CHAIN_AT / 60 ))"
+          ALERT=""   # research capture only: never alert (parity mapping retracted)
           python -m vectiq wide --par $ALERT --minutes "$MIN" --out data/par --publish &
           PID=$!
           START=$(date +%s); CHAINED=0

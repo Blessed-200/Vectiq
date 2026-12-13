@@ -61,16 +61,20 @@ EXCLUDED: frozenset[int] = frozenset({10, 82, 198, 268, 254, 146, 153, 167, 188,
 
 # PAR mode (set-total parity, group 22 / T183 "total of the set is EVEN"): point-set sports where the house prices EVEN at ~2.3-2.5 while
 # the real frequency is 58-64 % (see docs/PLAN_04_12.md, "Paridad por set"). Only these sports/leagues get the pre-match detail fetch.
+# Research capture of the full pre-match detail (GetGameZip) of the high-volume virtual sports (13/12): no alert of any kind is sent
+# from here (PAR_ALERT is empty: the parity mapping was retracted, see docs/PLAN_04_12.md). Sample sizes per market need thousands.
 PAR_SPORTS: dict[int, str] = {10: "Table Tennis", 16: "Badminton", 6: "Volleyball", 91: "Esports Basketball", 115: "Esports American Football",
-                              85: "FIFA"}   # 85 (Esoccer): pre-match detail kept for research only (no alert: see vectiq.par.NAMES)
+                              85: "FIFA", 89: "Esports Ice Hockey", 144: "PES", 103: "Mortal Kombat", 101: "Esports Wrestling",
+                              145: "Best5Fight", 143: "Injustice", 128: "StreetFighter", 116: "Esports Rally", 94: "Esports Tennis",
+                              200: "Esports Volleyball", 219: "Random Battle", 130: "Esports Lacrosse", 86: "Wingman", 109: "Rocket League"}
 
 
-PAR_ALERT = frozenset({10, 16, 6, 91, 115})
+PAR_ALERT: frozenset[int] = frozenset()
 
 
 def par_ok(sport: int, league: str) -> bool:
     lg = (league or "").lower()
-    if sport in (10, 85):
+    if sport in (10, 85, 89, 144, 103, 101, 145, 143, 128, 116, 94, 200, 219, 130, 86, 109):
         return True
     if sport == 16:
         return lg.startswith("cb 26") and "women" not in lg and "mujeres" not in lg
