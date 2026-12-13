@@ -1,5 +1,5 @@
 name: esoccer_probe
-# One-off research probe: where the human-gamer Esoccer leagues live in the feed. Uploads esoccer_probe.json to release `wide`.
+# One-off research probe: where the human-gamer Esoccer leagues live in the feed. Uploads esoccer_probe2.json to release `wide`.
 on: workflow_dispatch
 permissions:
   contents: write
@@ -16,5 +16,5 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - run: pip install -e .
-      - run: python tools/esoccer_probe.py
-      - run: gh release upload wide esoccer_probe.json --clobber
+      - run: python tools/esoccer_probe2.py
+      - run: gh release upload wide esoccer_probe2.json --clobber
