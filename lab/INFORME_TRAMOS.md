@@ -6,7 +6,7 @@ anterior era Cuba menos 5 h.
 ## Fuera de muestra
 - Azul: pesos entrenados solo con semanas anteriores; el diseño se eligió habiendo visto el periodo (no es ciego).
 - Verde: reglas congeladas antes del 27/11 (ciego). Liquidación contrastada con la cinta: 2041 revisadas, 0 distintas.
-- Ventana ciega para todos: 13/12 22:06 UTC - 14/12 10:12 UTC.
+- Ventana ciega para todos: 13/12 22:06 UTC - 14/12 15:12 UTC.
 
 ## Hipótesis (unas 37 probadas): no sobrevive ninguna regla de filtrado
 - Rasgos de la verde dentro de la azul (markov, fuerza 5 días, forma del día, cruce, desnivel, hora, marcador): sin mejora estable.

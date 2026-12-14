@@ -13,7 +13,7 @@ for n, x, c in S:
     ax[1].plot(x.cuba, x.u.expanding().mean()*100, color=c, lw=1.3, label=n)
     q = x[x.cuba >= cut]; ax[2].plot(q.cuba, q.u.cumsum(), color=c, lw=1.3, label=f'{n}: {len(q)}')
 ax[0].set_title('27 nov - 14 dic · unidades ganadas (1 por apuesta)', fontsize=10); ax[1].set_title('Lo mismo por cada 100 apostadas (compara calidad, no volumen)', fontsize=10)
-ax[1].set_ylim(0, 40); ax[2].set_title('Solo datos que NINGÚN modelo vio (13 dic 5pm - 14 dic 5am, Cuba)', fontsize=10)
+ax[1].set_ylim(0, 40); ax[2].set_title('Solo datos que NINGÚN modelo vio (13 dic 5pm - 14 dic 10am, Cuba)', fontsize=10)
 for p in ax: p.grid(alpha=.3); p.legend(fontsize=8); p.tick_params(labelsize=7)
 ax[0].axvline(cut, color='k', ls='--', lw=.8)
 plt.tight_layout(); plt.savefig('/home/claude/data/vectiq_comparacion.png', dpi=150)
