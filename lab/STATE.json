@@ -1,0 +1,29 @@
+{
+ "cycle": 1, "updated": "2026-12-14",
+ "data": {"tape": "releases tape-YYYY-MM-DD desde 22/10", "used_until": "2026-12-13",
+          "final_missing": "w43 17%, w44 11%, desde w45 ~1%"},
+ "beliefs": {
+  "sesgo_under": "centro prepartido ~109.3 todas las semanas; total real 104.4-104.8 (w45-49), 105.0 en w50",
+  "st0_st3": "w50 ROI ~3% frente a 8-18% antes; una sola semana, permanencia sin demostrar",
+  "st5": "~12% también en w50; línea a 30 s ~47-58%",
+  "st_retencion_30s": "ST0 96%, ST3 85%, ST5 ~50%",
+  "reglas_R": "ciego 27/11-13/12: 10 reglas, 1 por partido: ROI 18%, acierto 56%, a 30 s 84% sigue, ROI 18%; w50 12.5%",
+  "modelo_logistico": "no ciego, walk-forward: ROI 19.5%, w50 10.7%, 30 s 88%",
+  "memoria_de_resultados": "el resultado anterior no predice el siguiente"
+ },
+ "trials_this_cycle": "H1 2 variantes; H2 10 reglas + cartera; H3 2 modelos; combinación R+modelo (post-hoc)",
+ "kill_list": [
+  {"h": "reaccionar a pérdidas/rachas", "why": "53.1% tras perder vs 52.6% tras ganar"},
+  {"h": "H1 tope 1-2 alertas por partido sobre ST", "why": "no mejora media/desv en las 3 semanas; solo acorta rachas"},
+  {"h": "filtro de jugadores para rescatar w50", "why": "plano en w50"}
+ ],
+ "open": ["fugas en el modelo (auditor independiente)", "capacidad: cuánto admite la casa", "acierto por lado Over de las R"],
+ "bugs_confirmed": ["hueco ~11 min sin apuestas en cada relevo", "ST5 parada 26 h (8-9/12) por freno medido sobre apuestas no enviadas",
+                    "users.json y session.json descargables en release pública"],
+ "next_actions": [
+  {"id": "A1", "do": "Cartera 'R + modelo, 1 por partido' en vivo en sombra", "gate": "7 días: ROI a 30 s > referencia y caída menor"},
+  {"id": "A2", "do": "Atacar el modelo: fuga, reentrenos, ligas, sin las 2 mejores jornadas"},
+  {"id": "A3", "do": "Sensor de ventaja por liga (total real - línea central)"},
+  {"id": "A4", "do": "Cifrar users/session; cerrar hueco del relevo; freno de ST5"}
+ ]
+}
