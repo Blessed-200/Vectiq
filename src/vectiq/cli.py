@@ -17,6 +17,7 @@ from vectiq.signals.calibra import Calibra
 from vectiq.signals.masters import MastersBook
 from vectiq.feed.client import BetwinnerClient
 from vectiq.signals.paper import PaperLedger
+from vectiq.signals.lab_live import LabLive
 from vectiq.signals.sombra import Sombra
 from vectiq.store.tape import TapeWriter
 
@@ -61,7 +62,7 @@ def _probe_line(c: BetwinnerClient) -> dict:
     return res
 
 
-STATE_FILES = ("masters.sqlite", "masters_book.json", "cand.sqlite", "st2.sqlite", "st3.sqlite", "st4.sqlite", "st5.sqlite", "st0.sqlite", "calibra.sqlite", "sombra.sqlite", "tg_status.json", "session.json", "users.json")
+STATE_FILES = ("masters.sqlite", "masters_book.json", "cand.sqlite", "st2.sqlite", "st3.sqlite", "st4.sqlite", "st5.sqlite", "st0.sqlite", "calibra.sqlite", "sombra.sqlite", "lab.sqlite", "tg_status.json", "session.json", "users.json")
 
 
 def _publish_wide_chunk(chunk: Path, release: str = "wide", prefix: str = "wide") -> None:
@@ -161,7 +162,7 @@ def _release_upload(paths: list[Path]) -> None:
 def _handoff_in(col: Collector, out: Path) -> None:
     """Called when this run starts trading: take over the previous run's ledger and distribution book."""
     subprocess.run(["gh", "release", "download", "ledger", "--pattern", "masters.sqlite", "--pattern",
-                    "masters_book.json", "--pattern", "cand.sqlite", "--pattern", "st2.sqlite", "--pattern", "st3.sqlite", "--pattern", "st4.sqlite", "--pattern", "st5.sqlite", "--pattern", "st0.sqlite", "--pattern", "calibra.sqlite", "--pattern", "sombra.sqlite", "--pattern", "tg_status.json", "--pattern", "session.json", "--pattern", "users.json",
+                    "masters_book.json", "--pattern", "cand.sqlite", "--pattern", "st2.sqlite", "--pattern", "st3.sqlite", "--pattern", "st4.sqlite", "--pattern", "st5.sqlite", "--pattern", "st0.sqlite", "--pattern", "calibra.sqlite", "--pattern", "sombra.sqlite", "--pattern", "lab.sqlite", "--pattern", "tg_status.json", "--pattern", "session.json", "--pattern", "users.json",
                     "--dir", str(out), "--clobber"],
                    check=False, capture_output=True)
     col.mledger.reopen()
@@ -180,6 +181,11 @@ def _handoff_in(col: Collector, out: Path) -> None:
         col.st0.reopen()
     if col.calibra is not None:
         col.calibra.reopen()
+    if col.lab is not None:
+        try:
+            col.lab.reopen()
+        except Exception:  # noqa: BLE001 - test layer
+            logging.getLogger("vectiq.cli").warning("lab reopen failed", exc_info=True)
     if col.sombra is not None:
         try:
             col.sombra.takeover()                 # individual shadow: reload ratings + apply the finals seen while passive
@@ -225,12 +231,18 @@ def cmd_collect(args: argparse.Namespace) -> int:
             sombra = Sombra(out / "sombra.sqlite")
         except Exception:  # noqa: BLE001 - a shadow layer must never stop the collector
             logging.getLogger("vectiq.cli").warning("sombra disabled (init failed)", exc_info=True)
+    lab = None                                                             # owner-only test channel: own bot, own ledger
+    if os.environ.get("VECTIQ_LAB", "1") != "0":
+        try:
+            lab = LabLive(out / "lab.sqlite")
+        except Exception:  # noqa: BLE001 - a test layer must never stop the collector
+            logging.getLogger("vectiq.cli").warning("lab disabled (init failed)", exc_info=True)
     book = MastersBook.load(out / "masters_book.json")
     t0 = time.time()
     chat = telegram.shadow_chat()
     col = Collector(
         _client(args), tape, ledger, shadow=shadow, mledger=mledger, book=book, cand=cand, st2_ledger=st2_ledger,
-        st3_ledger=st3_ledger, st4_ledger=st4_ledger, st5_ledger=st5_ledger, st0_ledger=st0_ledger, calibra=calibra, sombra=sombra, session=Session(out / "session.json"), users=Users(out / "users.json"),
+        st3_ledger=st3_ledger, st4_ledger=st4_ledger, st5_ledger=st5_ledger, st0_ledger=st0_ledger, calibra=calibra, sombra=sombra, lab=lab, session=Session(out / "session.json"), users=Users(out / "users.json"),
         channel_alerts=os.environ.get("VECTIQ_CHANNEL_ALERTS", "off") == "on", edit_msg=lambda ch, mid, t, b=None: telegram.edit_message(ch, mid, t, b),
         send_to=lambda cid, txt, b=None, silent=False: telegram.send_alert(txt, b, silent, chat_id=str(cid)), alerts=os.environ.get("VECTIQ_ALERTS", "st3,st5,st0,stc"),   # st3 | pre | masters (legacy) | any mix
         masters_live=os.environ.get("VECTIQ_MASTERS_LIVE", "off") == "on",

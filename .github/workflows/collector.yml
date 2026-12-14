@@ -27,6 +27,8 @@ jobs:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       TELEGRAM_CHAT_ID_SHADOW: ${{ secrets.TELEGRAM_CHAT_ID_SHADOW }}
+      VECTIQ_LAB_TOKEN: ${{ secrets.VECTIQ_LAB_TOKEN }}        # owner-only test bot (signals/lab_live.py)
+      VECTIQ_LAB_CHAT: ${{ secrets.VECTIQ_LAB_CHAT }}          # optional; otherwise the first /start binds
       BW_BASE_URLS: ${{ vars.BW_BASE_URLS }}
       BW_PROXY_URL: ${{ secrets.BW_PROXY_URL }}
     steps:

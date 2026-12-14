@@ -1,0 +1,76 @@
+import json
+import math
+
+from vectiq.feed.schema import MatchState, Quote
+from vectiq.signals import laboratorio
+from vectiq.signals.lab_live import LabLive
+
+LADDER = [(104.5, 1.70, 2.18, False), (106.5, 1.90, 1.90, False), (108.5, 2.10, 1.72, False)]
+
+
+def state(gid=1, t=1_800_000_000_000, sets=(), live=False, league="Masters. Rusia"):
+    q = []
+    for line, over, under, blk in LADDER:
+        q += [Quote(gid, "match", 17, "total", "over", line, over, False, blk),
+              Quote(gid, "match", 17, "total", "under", line, under, False, blk)]
+    return MatchState(gid, None, 0, None, t, "Masters. Russia", 1, "Ana A", "Beto B", None, None, 7, league, live,
+                      (0, 0), 0, list(sets), None, q)
+
+
+def flat_model(threshold=0.0):
+    n = len(laboratorio.FEATURES)
+    coef = [1.0] + [0.0] * (n - 1)                      # probability = the house's, then tilted by the intercept
+    return laboratorio.Model(dict(features=laboratorio.FEATURES, mu=[0.0] * n, sd=[1.0] * n, coef=coef,
+                                  intercept=0.4, threshold=threshold))
+
+
+def test_frozen_model_file_matches_the_code():
+    m = laboratorio.Model.load()
+    assert 0.0 < m.threshold < 0.5
+    assert len(m.coef) == len(laboratorio.FEATURES)
+
+
+def test_each_stage_is_priced_once_and_china_is_out():
+    c = laboratorio.Core()
+    assert c.snapshot(1, 0, False, [], LADDER, "Masters. Rusia", "a", "b")
+    assert c.snapshot(1, 1000, False, [], LADDER, "Masters. Rusia", "a", "b") == []
+    assert c.snapshot(2, 0, False, [], LADDER, "Masters. China", "a", "b") == []
+    assert c.snapshot(3, 0, True, [(11, 5)], LADDER, "Masters. Rusia", "a", "b") == []   # opening centre never seen
+
+
+def test_rating_uses_only_finished_matches():
+    c = laboratorio.Core()
+    first = c.snapshot(1, 0, False, [], LADDER, "Masters. Rusia", "a", "b")
+    assert first[0]["pl"] == 0.0
+    c.final(1, 60, 1000)
+    assert c.snapshot(2, 2000, False, [], LADDER, "Masters. Rusia", "a", "b")[0]["pl"] < 0
+
+
+def test_live_sends_once_binds_one_chat_and_settles(tmp_path):
+    sent = []
+    updates = [{"update_id": 5, "message": {"text": "/start", "chat": {"id": 42, "type": "private"}}},
+               {"update_id": 6, "message": {"text": "/start", "chat": {"id": 99, "type": "private"}}}]
+    lab = LabLive(tmp_path / "lab.sqlite", token="T", chat_id=None, model=flat_model(),
+                  send=lambda txt, chat: sent.append((chat, txt)) or 1, updates=lambda offset: updates)
+    lab.tick(1_800_000_000.0)
+    assert lab.chat() == "42"
+    assert lab._kv("chat") != "42"                      # not readable in the public state file
+    assert lab.observe(state()) is not None
+    assert lab.observe(state(t=1_800_000_005_000)) is None
+    assert [c for c, _ in sent] == ["42", "42"]
+    lab.reopen()
+    assert lab.observe(state(sets=[(11, 4)], live=True, t=1_800_000_300_000)) is None   # one alert per match
+    side, line, price = lab.db.execute("SELECT side,line,price FROM bets").fetchone()
+    lab.final(1, 70)
+    result, pnl = lab.db.execute("SELECT result,pnl FROM bets").fetchone()
+    assert result == ("W" if side == "under" else "L")
+    assert math.isclose(pnl, price - 1 if result == "W" else -1.0)
+    assert json.loads(json.dumps(lab.summary()))["settled"] == 1
+
+
+def test_without_token_nothing_is_sent(tmp_path):
+    sent = []
+    lab = LabLive(tmp_path / "lab.sqlite", token="", chat_id="", model=flat_model(),
+                  send=lambda txt, chat: sent.append(txt), updates=lambda offset: [])
+    lab.tick(1_800_000_000.0)
+    assert lab.observe(state()) is not None and sent == []

@@ -1,0 +1,27 @@
+# Tramos marcados por el dueño (7-13 dic) y canal de laboratorio — 14/12
+
+Datos: cinta de la casa. Precio al momento de la señal, 1 unidad por apuesta. La hora del eje de la gráfica
+anterior era Cuba menos 5 h.
+
+## Fuera de muestra
+- Azul: pesos entrenados solo con semanas anteriores; el diseño se eligió habiendo visto el periodo (no es ciego).
+- Verde: reglas congeladas antes del 27/11 (ciego). Liquidación contrastada con la cinta: 2041 revisadas, 0 distintas.
+- Ventana ciega para todos: 13/12 22:06 UTC - 14/12 10:12 UTC.
+
+## Hipótesis (unas 37 probadas): no sobrevive ninguna regla de filtrado
+- Rasgos de la verde dentro de la azul (markov, fuerza 5 días, forma del día, cruce, desnivel, hora, marcador): sin mejora estable.
+- No apostar antes de empezar / tras set aplastado / sin España, mujeres, Diego / tope de abiertas / cuota <=2.20: igual o peor que quitar al azar.
+- "Sin Argentina": p=4 % entre ~37 pruebas, compatible con azar. No adoptada.
+- Segunda apuesta Over cuando el Under va mal: -26 % (muerta). Under más alto: +13/16 %, W50 +6/9 %, dobla exposición.
+- Apuestas simultáneas no se pierden juntas; el resultado anterior no predice.
+- Esperar como la verde: en partidos compartidos con entrada distinta, azul +29,5 % vs verde +19,8 %.
+- Lectura manual a ciegas: 12/20 elegidas contra 13/20 descartadas. Sin ventaja visible a ojo.
+
+## Candidata en sombra (7 días): DOBLE
+Azul y verde en el mismo partido y lado. Rendimiento 27 % / 16 % / 31 % (descubrimiento / W50 / ciego), pocas apuestas.
+No probado estadísticamente.
+
+## En vivo
+`signals/lab_live.py` + modelo C1 congelado (`laboratorio_modelo.json`, umbral 0.139). Bot propio, solo el dueño.
+Comprobado de punta a punta con cinta cruda posterior al congelado: 97/97 apuestas liquidadas iguales al simulador.
+No envía las reglas R (norma de CLAUDE.md: la sombra no envía a Telegram) hasta que el dueño lo autorice.

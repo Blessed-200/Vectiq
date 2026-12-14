@@ -44,7 +44,8 @@ class Collector:
                  notify_status: Callable[[str], bool] | None = None, status_every_s: float = 600.0,
                  shadow_state_dir: Path | None = None, masters_live: bool = False, calibra: calibra_mod.Calibra | None = None,
                  st4_ledger: PaperLedger | None = None, st5_ledger: PaperLedger | None = None, st0_ledger: PaperLedger | None = None,
-                 sombra=None, session: Session | None = None, pin=None) -> None:
+                 sombra=None, session: Session | None = None, pin=None, lab=None) -> None:
+        self.lab = lab                           # owner-only test channel (signals/lab_live.py), own bot and ledger
         self.sombra = sombra                     # individual shadow of ten mined rules (signals/sombra.py): paper only, never alerts
         self.st0 = st0_ledger                    # ST0 prepartido: Under on the lowest rung just before the start
         self._st0_fired: set[int] = set()
@@ -362,6 +363,7 @@ class Collector:
             self.finals[gid] = (done, sum(a + b for a, b in done))
             self._calibra_final(gid)
             self._sombra_final(gid)
+            self._lab("final", gid, self.finals[gid][1])
             if self.book is not None and masters.is_masters(prev):
                 self.book.add_match(gid, done)
             for book in (self.ledger, self.shadow, self.mledger, self.cand, self.st2, self.st3, self.st4, self.st5, self.st0, self.sombra):
@@ -382,6 +384,7 @@ class Collector:
         self.finals[gid] = (done, sum(a + b for a, b in done))
         self._calibra_final(gid)
         self._sombra_final(gid)
+        self._lab("final", gid, self.finals[gid][1])
         if self.book is not None and masters.is_masters(st):
             self.book.add_match(gid, done)
         total = sum(a + b for a, b in done)
@@ -1028,6 +1031,16 @@ class Collector:
                     conjunta.mark(sdb, m, g["c"], "grouped", 0.0, mid)
             log.info("stc alert %s %s %s %s @%s c=%d pct=%.4f (%s)", bet["players"], bet["rule"], bet["side"], bet["line"], bet["price"], g["c"], pct, "+".join(g["names"]))
 
+    def _lab(self, name: str, *args) -> None:
+        """Owner-only lab channel. Isolated: whatever fails here never reaches production."""
+        if self.lab is None:
+            return
+        try:
+            if self.trading(time.time()):
+                getattr(self.lab, name)(*args)
+        except Exception:  # noqa: BLE001 - test layer
+            log.warning("lab %s failed", name, exc_info=True)
+
     def _sombra_final(self, gid: int) -> None:
         if self.sombra is None:
             return
@@ -1295,7 +1308,9 @@ class Collector:
                 self._signals(s)
             self._masters(s, resp.fetched_ms / 1000.0)
             self._sombra_obs(s, "item")
+            self._lab("observe", s)
         self._stc_run(resp.fetched_ms / 1000.0)
+        self._lab("tick", now_s)
         present = {s.game_id for s in states}
         for gid in list(self.last):
             if gid in present:
