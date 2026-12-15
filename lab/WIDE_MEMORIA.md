@@ -36,3 +36,9 @@ como VERIFICADO con un script reproducible en `lab/scripts/`. Se actualiza al ce
 - Hándicap de puntos (G2 T7/T8, línea central) y ganador (G1): ROI medio local/visitante −10,7 / −9,3 % (hándicap) y −9,9 / −6,3 % (ganador), todos peores que el margen → **la casa los precia bien**. 36 pruebas por liga, BH 0, mejor z real negativo.
 - Conclusión: en TT el error está en la DISTRIBUCIÓN de puntos (total de partido y total por jugador), no en la fuerza relativa (ganador/hándicap). Pruebas acumuladas del ciclo: 767 + 40 = 807.
 - Captura del wide recortada el 15/12: se excluyen generadores de azar sin humanos (ver `EXCLUDED` en `src/vectiq/wide.py`).
+
+## TT por set (15/12) — `set_extraer.py` → `/home/claude/data/sets_mkt.pkl` (144.955 sub-partidos con mercado abierto), `set_criba.py`
+- 124.637 sets con mercado y marcador (cinta, partidos completos). Mercados: total de puntos del set (G4 T9/T10) y ganador del set (G1). Entrada = primera ('first') y última ('last') instantánea abierta.
+- Sanidad: 'first' ROI Over −8,1 % / Under −9,0 % / ganador −9,4 y −7,6 %. 'last' ROI Over −12,2 % / **Under −4,7 %** (el único lado por encima del margen medio ~8 %).
+- Criba por liga x set x instantánea x lado: 456 pruebas, **BH 0**, mejor z real 0,8 (nulo 3,5) → sin ventaja con línea central ingenua. Pruebas acumuladas del ciclo: 807 + 456 + 8 = 1.271.
+- Lectura: en la última instantánea la casa corrige hacia el Over (Over −12 %, Under −4,7 %): mismo sesgo de fondo (sobrestima puntos) pero insuficiente como regla simple. Candidata para modelo (estado: sets previos, jugador, línea vs centro) NO para regla simple; depende del mismo mecanismo que la azul → NO decorrela.
