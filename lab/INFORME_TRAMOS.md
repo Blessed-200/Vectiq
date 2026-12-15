@@ -32,3 +32,8 @@ No envía las reglas R (norma de CLAUDE.md: la sombra no envía a Telegram) hast
   W50 +8 % / +12 %; datos posteriores al 13/12 22:06 UTC: 85 apuestas, 56,5 %, +3,8 % (muestra pequeña).
 - A 30 s sigue la misma línea y cuota en el 63 %; esas rinden +9,5 %. 59 % de los partidos coincide con la azul.
 - Estado: NO probado, sin desplegar. Scripts `jugador_*.py`. Siguiente: sombra de 7 días.
+
+## Cartera y filtros (15/12, `cartera.py`, 27/11-13/12, walk-forward)
+- Azul + jugador (cupo 60) no son independientes: 87 % de los partidos de jugador están en la azul; mismo partido
+  correlación 0,76. Partidos distintos: 0,15 por día. Juntas 58,1 % acierto, +18,9 %, racha 9, 16/17 días positivos.
+- ST0/ST3/ST5 filtradas por la azul: mejoran mucho en 27/11-06/12 y NO en 07-13/12. No adoptado.
