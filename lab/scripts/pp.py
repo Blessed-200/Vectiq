@@ -112,7 +112,7 @@ for n, (g, sets, side, line) in enumerate(zip(d.gid.values, d.sets.values, d.sid
     w, tb, i_, j_, played = memo[g, sets]
     u = p_under(w, tb, 'tot', i_, j_, played, line); pp[n] = u if side == 'under' else 1-u
 pp = np.clip(pp, .005, .995); d['pp'] = pp
-pickle.dump((PAR,), open(D + 'pp_par.pkl', 'wb'))
+pickle.dump((PAR, theta), open(D + 'pp_par.pkl', 'wb'))
 def logit(p): return np.log(p/(1-p))
 def fit(tr, Z):
     mu = Z[tr].mean(0); sd = Z[tr].std(0); sd[sd == 0] = 1
@@ -277,3 +277,4 @@ for lab, a, b in (('W49', PICKS['azul (C1)', 150][49], PICKS['PP solo', 150][49]
     u = np.where(both_.y == 1, both_.price-1, -1.0); c = s = 0
     for y_ in both_.y: c = 0 if y_ else c+1; s = max(s, c)
     print(f'  {lab:8s} n={len(both_):4d} gana={both_.y.mean()*100:.1f} rend={u.mean()*100:+.1f} racha={s} cuota={both_.price.mean():.2f}')
+pickle.dump(dict(d=d, X=X, extra=extra, nd=nd, NX=NX, ne=ne), open(D + 'micro_base.pkl', 'wb'))

@@ -19,10 +19,11 @@ from pathlib import Path
 
 from vectiq.feed.schema import MatchState
 from vectiq.notify import telegram
-from vectiq.signals import jugador, laboratorio
+from vectiq.signals import jugador, laboratorio, selecta
 
 SEED = Path(__file__).with_name("laboratorio_seed.json")
 JSEED = Path(__file__).with_name("jugador_seed.json")
+SSEED = Path(__file__).with_name("selecta_seed.json")
 DAY_SHIFT_MS = 11 * 3600_000          # betting day starts 6 AM Cuba = 11:00 UTC
 POLL_S = 30.0
 STALE_MS = 24 * 3600_000
@@ -37,6 +38,12 @@ CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS jbets(
   game_id INTEGER PRIMARY KEY, ts_ms INTEGER, player TEXT, pl INTEGER, side TEXT, line REAL, price REAL, prob REAL,
   ev REAL, sent INTEGER DEFAULT 0, points INTEGER, result TEXT, pnl REAL);
+CREATE TABLE IF NOT EXISTS sbets(
+  game_id INTEGER PRIMARY KEY, ts_ms INTEGER, players TEXT, side TEXT, line REAL, price REAL, prob REAL, ev REAL,
+  sent INTEGER DEFAULT 0, final_total INTEGER, result TEXT, pnl REAL);
+CREATE TABLE IF NOT EXISTS sratings(name TEXT PRIMARY KEY, v REAL);
+CREATE TABLE IF NOT EXISTS shist(name TEXT, t INTEGER, resid REAL);
+CREATE TABLE IF NOT EXISTS sgames(game_id INTEGER PRIMARY KEY, ts_ms INTEGER, state TEXT);
 CREATE TABLE IF NOT EXISTS jratings(k TEXT PRIMARY KEY, w REAL, s REAL, t INTEGER);
 CREATE TABLE IF NOT EXISTS jgames(game_id INTEGER PRIMARY KEY, ts_ms INTEGER, state TEXT);
 """
@@ -58,12 +65,14 @@ def ladder_rows(s: MatchState) -> list[tuple[float, float, float, bool]]:
 
 class LabLive:
     def __init__(self, path: Path | str, token: str | None = None, chat_id: str | None = None,
-                 model: laboratorio.Model | None = None, send=None, updates=None, jmodel: jugador.Model | None = None) -> None:
+                 model: laboratorio.Model | None = None, send=None, updates=None, jmodel: jugador.Model | None = None,
+                 smodel: selecta.Model | None = None) -> None:
         self.path = Path(path)
         self.token = token if token is not None else os.environ.get("VECTIQ_LAB_TOKEN") or None
         self.env_chat = chat_id if chat_id is not None else os.environ.get("VECTIQ_LAB_CHAT") or None
         self.model = model or laboratorio.Model.load()
         self.jmodel = jmodel or jugador.Model.load()
+        self.smodel = smodel or selecta.Model.load()
         self._send_fn = send or (lambda txt, chat: telegram.send_alert(txt, token=self.token, chat_id=chat))
         self._updates_fn = updates or (lambda offset: telegram.get_updates(offset, token=self.token))
         self._polled = 0.0
@@ -89,6 +98,16 @@ class LabLive:
         if not self.jcore.r and JSEED.exists():
             self.jcore.r = json.loads(JSEED.read_text(encoding="utf-8"))
             self.db.executemany("INSERT OR REPLACE INTO jratings VALUES(?,?,?,?)", [(k, *v) for k, v in self.jcore.r.items()])
+        self.sel = selecta.Tracker(dict(self.db.execute("SELECT name,v FROM sratings")))
+        if not self.sel.theta and SSEED.exists():
+            self.sel.theta = json.loads(SSEED.read_text(encoding="utf-8"))
+            self.db.executemany("INSERT OR REPLACE INTO sratings VALUES(?,?)", list(self.sel.theta.items()))
+        for name, t, resid in self.db.execute("SELECT name,t,resid FROM shist ORDER BY t"):
+            self.sel.hist.setdefault(name, []).append((t, resid))
+        for gid, ts, state in self.db.execute("SELECT game_id,ts_ms,state FROM sgames"):
+            g = json.loads(state)
+            op = (*g["op"][:4], tuple(tuple(x) for x in g["op"][4]))
+            self.sel.games[gid] = dict(g, op=op, recent=[(ts, op)])
         self.db.commit()
 
     def flush(self) -> None:
@@ -128,10 +147,12 @@ class LabLive:
             return None
         t = int(s.fetched_ms)
         self.observe_player(s, t)
+        self.observe_market(s, t)
         rows = self.core.snapshot(s.game_id, t, s.live, list(s.sets), ladder_rows(s), s.league or s.league_en, s.home, s.away)
         g = self.core.games.get(s.game_id)
         if not rows:
             return None
+        self.observe_selecta(s, t, rows)
         self.db.execute("INSERT OR REPLACE INTO games VALUES(?,?,?)", (s.game_id, t, json.dumps(g, ensure_ascii=False)))
         pick = self.model.pick(rows)
         if pick is None or self.db.execute("SELECT 1 FROM bets WHERE game_id=?", (s.game_id,)).fetchone():
@@ -145,6 +166,65 @@ class LabLive:
             self.db.execute("UPDATE bets SET sent=1 WHERE game_id=?", (s.game_id,))
             self.db.commit()
         return pick
+
+    # -- PRUEBA SELECTA: point-by-point model + the other markets, few stricter alerts ---------------
+    def observe_market(self, s: MatchState, t: int) -> None:
+        """Keep the first and the last-minute states of every market of the match (needed before any pick)."""
+        league = s.league or s.league_en or ""
+        if "China" in league or "Super" in league:
+            return
+        state = selecta.market_state((q.group, q.selection, q.line, q.price, q.blocked) for q in s.quotes
+                                     if q.scope == "match" and q.group in (1, 2, 15, 62, 17))
+        before = self.sel.games.get(s.game_id)
+        had = before is not None and before["ph"] is not None
+        self.sel.observe(s.game_id, t, state, s.home, s.away, sum(a + b for a, b in s.sets))
+        g = self.sel.games[s.game_id]
+        if before is None or (not had and g["ph"] is not None):
+            saved = {k: v for k, v in g.items() if k != "recent"}
+            self.db.execute("INSERT OR REPLACE INTO sgames VALUES(?,?,?)", (s.game_id, t, json.dumps(saved, ensure_ascii=False)))
+
+    def observe_selecta(self, s: MatchState, t: int, rows: list[dict]) -> dict | None:
+        gid = s.game_id
+        t0 = self._kv("sel_t0") or self._kv("sel_t0", str(t))
+        if t - int(t0) < 6 * 3600_000:            # warm-up: the day history (rest, form) starts empty at deployment
+            return None
+        if gid not in self.sel.games or self.db.execute("SELECT 1 FROM sbets WHERE game_id=?", (gid,)).fetchone():
+            return None
+        g, ctx, best = self.sel.games[gid], self.sel.context(gid, t), None
+        for r in rows:
+            micro = selecta.vector(r["side"], r["line"], t, *ctx)
+            p = self.smodel.prob(self.smodel.features(r, 0.5 if g["ph"] is None else g["ph"], g["diff"], micro))
+            ev = p * r["price"] - 1
+            if ev >= self.smodel.threshold and (best is None or ev > best["ev"]):
+                best = dict(r, p=p, ev=ev)
+        if best is None:
+            return None
+        self.db.execute("INSERT INTO sbets(game_id,ts_ms,players,side,line,price,prob,ev) VALUES(?,?,?,?,?,?,?,?)",
+                        (gid, t, f"{s.home} vs {s.away}", best["side"], best["line"], best["price"], best["p"], best["ev"]))
+        self.db.commit()
+        text = "⭐ <b>PRUEBA SELECTA</b> · pocas y más exigentes\n" + self.message(s, best).replace("<b>LAB · ", "<b>")
+        floor = math.ceil((1 + self.smodel.threshold) / best["p"] * 100) / 100
+        text = text.split("Acierto estimado")[0] + (
+            f"Acierto estimado {best['p'] * 100:.0f} % · no tomar por debajo de {floor:.2f} ni con otra línea\n"
+            f"Si hay otra alerta de este partido, cuentan como UNA sola apuesta. Hora Cuba {_cuba(t)}")
+        if self._send(text):
+            self.db.execute("UPDATE sbets SET sent=1 WHERE game_id=?", (gid,))
+            self.db.commit()
+        return best
+
+    def final_selecta(self, game_id: int, total: int, sets, now: int) -> None:
+        g = self.sel.final(game_id, list(sets or []), now)
+        if g is not None:
+            for name in (g["home"], g["away"]):
+                self.db.execute("INSERT OR REPLACE INTO sratings VALUES(?,?)", (name, self.sel.theta[name]))
+                self.db.execute("INSERT INTO shist VALUES(?,?,?)", (name, now, self.sel.hist[name][-1][1]))
+            self.db.execute("DELETE FROM sgames WHERE game_id=?", (game_id,))
+        row = self.db.execute("SELECT side,line,price FROM sbets WHERE game_id=? AND result IS NULL", (game_id,)).fetchone()
+        if row:
+            side, line, price = row
+            result = "P" if total == line else ("W" if (total < line) == (side == "under") else "L")
+            pnl = 0.0 if result == "P" else (price - 1 if result == "W" else -1.0)
+            self.db.execute("UPDATE sbets SET final_total=?, result=?, pnl=? WHERE game_id=?", (total, result, pnl, game_id))
 
     # -- PRUEBA: each player's total points, pre-match --------------------------------------------
     def observe_player(self, s: MatchState, t: int) -> dict | None:
@@ -211,6 +291,7 @@ class LabLive:
     def final(self, game_id: int, total: int, sets=None) -> None:
         now = int(time.time() * 1000)
         self.final_player(game_id, sets, now)
+        self.final_selecta(game_id, total, sets, now)
         g = self.core.games.get(game_id)
         if g is not None:
             self.core.final(game_id, total, now)
@@ -228,7 +309,7 @@ class LabLive:
 
     # -- commands and daily report -------------------------------------------------------------
     def summary(self, since_ms: int = 0, until_ms: int = 2**62, table: str = "bets") -> dict:
-        table = "jbets" if table == "jbets" else "bets"
+        table = table if table in ("jbets", "sbets") else "bets"
         rows = self.db.execute(f"SELECT result,pnl FROM {table} WHERE ts_ms>=? AND ts_ms<?", (since_ms, until_ms)).fetchall()
         done = [r for r in rows if r[0] in ("W", "L")]
         won = sum(r[0] == "W" for r in done)
@@ -254,11 +335,18 @@ class LabLive:
                 j = self.summary(start, start + 86_400_000, "jbets")
                 if j["alerts"]:
                     self._send(self.report("PRUEBA JUGADOR, resumen del día", j))
+                x = self.summary(start, start + 86_400_000, "sbets")
+                if x["alerts"]:
+                    self._send(self.report("⭐ SELECTA, resumen del día", x))
             for gid, ts in self.db.execute("SELECT game_id,ts_ms FROM games").fetchall():
                 if now_ms - ts > STALE_MS:
                     self.core.games.pop(gid, None)
                     self.db.execute("DELETE FROM games WHERE game_id=?", (gid,))
             self.db.execute("DELETE FROM jgames WHERE ts_ms<?", (now_ms - 3 * STALE_MS,))
+            for (gid,) in self.db.execute("SELECT game_id FROM sgames WHERE ts_ms<?", (now_ms - STALE_MS,)).fetchall():
+                self.sel.games.pop(gid, None)
+            self.db.execute("DELETE FROM sgames WHERE ts_ms<?", (now_ms - STALE_MS,))
+            self.db.execute("DELETE FROM shist WHERE t<?", (now_ms - 2 * STALE_MS,))
             self.db.commit()
         if self.token and now_s - self._polled >= POLL_S:
             self._polled = now_s
@@ -279,3 +367,4 @@ class LabLive:
             elif text.startswith("/resumen") and chat == self.chat():
                 self._send(self.report("desde el inicio", self.summary()))
                 self._send(self.report("PRUEBA JUGADOR, desde el inicio", self.summary(table="jbets")))
+                self._send(self.report("⭐ SELECTA, desde el inicio", self.summary(table="sbets")))

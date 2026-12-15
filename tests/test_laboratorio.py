@@ -91,3 +91,31 @@ def test_player_total_alerts_once_and_settles_on_his_points(tmp_path):
     lab.final(1, 70, [(5, 11)] * 4)                       # home scored 20
     side, result = lab.db.execute("SELECT side,result FROM jbets").fetchone()
     assert result == ("W" if side == "under" else "L")
+
+
+def test_selecta_point_model_is_coherent():
+    from vectiq.signals import selecta
+    pm = selecta.PointModel(0.0, 1.0, 0.3, 0.15)
+    low, high = pm.p_under(0.5, 0.0, [], 90.5), pm.p_under(0.5, 0.0, [], 120.5)
+    assert 0 <= low < high <= 1
+    assert pm.p_under(0.95, 0.0, [], 100.5) > pm.p_under(0.5, 0.0, [], 100.5)     # mismatch -> shorter match
+    assert pm.p_under(0.5, 0.0, [(11, 3)] * 3, 100.5) > pm.p_under(0.5, 0.0, [(12, 10), (10, 12), (12, 10)], 100.5)
+
+
+def test_selecta_alerts_once_and_settles(tmp_path):
+    from vectiq.signals import selecta
+    spec = selecta.Model.load().spec
+    n = len(spec["coef"])
+    model = selecta.Model(dict(spec, mu=[0.0] * n, sd=[1.0] * n, coef=[1.0] + [0.0] * (n - 1), intercept=0.4, threshold=0.0))
+    sent = []
+    lab = LabLive(tmp_path / "lab.sqlite", token="T", chat_id="1", model=flat_model(9.0), smodel=model,
+                  send=lambda txt, chat: sent.append(txt) or 1, updates=lambda o: [])
+    lab._kv("sel_t0", "0")                                  # warm-up already done
+    lab.observe(state())
+    lab.observe(state(t=1_800_000_005_000))
+    assert len(sent) == 1 and "SELECTA" in sent[0]
+    lab.reopen()
+    assert 1 in lab.sel.games
+    lab.final(1, 70, [(11, 5)] * 4)
+    side, result = lab.db.execute("SELECT side,result FROM sbets").fetchone()
+    assert result == ("W" if side == "under" else "L")

@@ -43,3 +43,9 @@ No envía las reglas R (norma de CLAUDE.md: la sombra no envía a Telegram) hast
   su cuota de ganador y sus líneas de puntos. Pérdida logarítmica azul+PP mejor que azul en W48-W50.
 - Azul+PP supera a la azul en acierto y rendimiento en W49 y W50 por márgenes mínimos (rango 90 % incluye cero).
 - "Coinciden" con 62 %/+34 % era FALSO (usaba avisos posteriores). Versión causal: efecto pequeño. No adoptado.
+
+## MICRO / SELECTA (15/12, `micro_modelo.py`, `selecta_*.py`)
+- Señales de otros mercados, movimiento de línea y cansancio sobre azul+PP: cupo 50/día W49 65,8 %, W50 58,1 %, nunca visto 61,4 %
+  (azul+PP: 61,8 / 56,0 / 56,9). Mejora en las tres ventanas pero pequeña; ablación: ningún grupo por separado la explica; AUC 0,56.
+- Desplegada como PRUEBA (⭐ SELECTA) en el bot privado, umbral 0,261, con 6 h de calentamiento. Sin cambios en producción.
+- Paridad en vivo: ratings y pp difieren por semilla posterior (artefacto de la prueba); historial del día arranca vacío.
