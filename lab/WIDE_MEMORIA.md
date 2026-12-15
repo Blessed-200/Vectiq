@@ -31,3 +31,8 @@ como VERIFICADO con un script reproducible en `lab/scripts/`. Se actualiza al ce
 
 ## Registro de pruebas (cada una cuenta para la corrección múltiple)
 - C1: 144 (total central, liga x lado). C2: 623 (ganador, hándicap, totales de equipo). Acumulado de este ciclo: 767. Mayor z real: 2,6.
+
+## TT: mercados prepartido aún no cribados (15/12) — `tt_hcp.py`, datos `otros.pkl` (22.873 partidos completos, mejor de 7)
+- Hándicap de puntos (G2 T7/T8, línea central) y ganador (G1): ROI medio local/visitante −10,7 / −9,3 % (hándicap) y −9,9 / −6,3 % (ganador), todos peores que el margen → **la casa los precia bien**. 36 pruebas por liga, BH 0, mejor z real negativo.
+- Conclusión: en TT el error está en la DISTRIBUCIÓN de puntos (total de partido y total por jugador), no en la fuerza relativa (ganador/hándicap). Pruebas acumuladas del ciclo: 767 + 40 = 807.
+- Captura del wide recortada el 15/12: se excluyen generadores de azar sin humanos (ver `EXCLUDED` en `src/vectiq/wide.py`).
