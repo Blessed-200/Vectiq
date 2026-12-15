@@ -57,7 +57,11 @@ SPORT_IDS: dict[int, str] = {
 
 # Not captured: table tennis (the TT collector already records it) and pure RNG / casino 'sports' (cards, roulette, lotteries):
 # their price is the exact house edge by construction, there is nothing to find and they cost calls and tape space.
-EXCLUDED: frozenset[int] = frozenset({10, 82, 198, 268, 254, 146, 153, 167, 188, 236, 257, 258, 284, 287, 274, 301, 292, 199, 306, 304})
+# 15/12: también fuera los generadores de azar sin humanos (la casa los precia con su propia fórmula; 767 pruebas sin ventaja, ver lab/WIDE_MEMORIA.md):
+# cricket de cartas 311, carreras 116/264, atletismo virtual 57, WWE 101, supervivientes 241, batalla naval 243, Sonic 196, pedidos 208,
+# Random Battle/Middle Ages 219, Animal stars 221, Batallas accidentales 96, Random match 166/183, fútbol de cartas 210.
+EXCLUDED: frozenset[int] = frozenset({10, 82, 198, 268, 254, 146, 153, 167, 188, 236, 257, 258, 284, 287, 274, 301, 292, 199, 306, 304,
+                                      311, 116, 264, 57, 101, 241, 243, 196, 208, 219, 221, 96, 166, 183, 210})
 
 # PAR mode (set-total parity, group 22 / T183 "total of the set is EVEN"): point-set sports where the house prices EVEN at ~2.3-2.5 while
 # the real frequency is 58-64 % (see docs/PLAN_04_12.md, "Paridad por set"). Only these sports/leagues get the pre-match detail fetch.
