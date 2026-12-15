@@ -37,3 +37,9 @@ No envía las reglas R (norma de CLAUDE.md: la sombra no envía a Telegram) hast
 - Azul + jugador (cupo 60) no son independientes: 87 % de los partidos de jugador están en la azul; mismo partido
   correlación 0,76. Partidos distintos: 0,15 por día. Juntas 58,1 % acierto, +18,9 %, racha 9, 16/17 días positivos.
 - ST0/ST3/ST5 filtradas por la azul: mejoran mucho en 27/11-06/12 y NO en 07-13/12. No adoptado.
+
+## Modelo punto a punto (15/12, `pp.py`, preregistro `PREREGISTRO_PP.md`)
+- PP solo (cuota de ganador + historial + matemática exacta) rinde como la azul: confirma que la casa es incoherente entre
+  su cuota de ganador y sus líneas de puntos. Pérdida logarítmica azul+PP mejor que azul en W48-W50.
+- Azul+PP supera a la azul en acierto y rendimiento en W49 y W50 por márgenes mínimos (rango 90 % incluye cero).
+- "Coinciden" con 62 %/+34 % era FALSO (usaba avisos posteriores). Versión causal: efecto pequeño. No adoptado.
