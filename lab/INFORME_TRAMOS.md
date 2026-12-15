@@ -25,3 +25,10 @@ No probado estadísticamente.
 `signals/lab_live.py` + modelo C1 congelado (`laboratorio_modelo.json`, umbral 0.139). Bot propio, solo el dueño.
 Comprobado de punta a punta con cinta cruda posterior al congelado: 97/97 apuestas liquidadas iguales al simulador.
 No envía las reglas R (norma de CLAUDE.md: la sombra no envía a Telegram) hasta que el dueño lo autorice.
+
+## Hallazgo (15/12): total de puntos por jugador (grupos 15 y 62 de la casa), antes de empezar
+- Under a ciegas: acierto 57-59 %, rendimiento +4 a +7 % (cuota 1,83). El mismo error de la casa que en el total del partido.
+- Modelo walk-forward (primer intento, sin ajustar), 1 por partido: cupo 150/día 61 % y +12 %; cupo 60/día 64 % y +18 %.
+  W50 +8 % / +12 %; datos posteriores al 13/12 22:06 UTC: 85 apuestas, 56,5 %, +3,8 % (muestra pequeña).
+- A 30 s sigue la misma línea y cuota en el 63 %; esas rinden +9,5 %. 59 % de los partidos coincide con la azul.
+- Estado: NO probado, sin desplegar. Scripts `jugador_*.py`. Siguiente: sombra de 7 días.
