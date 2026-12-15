@@ -23,9 +23,11 @@ como VERIFICADO con un script reproducible en `lab/scripts/`. Se actualiza al ce
 - B (HECHA): `wide_maestra.py`. El total central se liquida con el MARCADOR PRINCIPAL (a+b) en casi todas las ligas; la suma de parciales solo vale en pocas y da falsos +90 % si se elige mal.
 - C1 (HECHA): `wide_criba.py`, total central por liga, función elegida por calibración (NO por suma de EV: esa regla se dejó engañar por funciones que siempre ganan un lado). 144 pruebas (liga x lado, N≥300): máximo z real ≈ 2,3, nulo esperado 3,2 → **0 ventajas**. Solo 'Random match' (166) sale +95 %: es lectura equivocada (ninguna función calibra), se descarta.
 - Observación a vigilar (no es hallazgo): hockey real Rusia MNHL, Under del total: +10 % (z 2,3; validación +16,6 % z 2,4, N=398). Con 144 pruebas es compatible con azar; reevaluar con más días.
-- C2 (pendiente): ganador (G1), hándicap, totales por equipo, por tramo en vivo; mercados nuevos decodificados por calibración.
+- C2 (HECHA 15/12): `wide_criba2.py`: ganador (local/empate/visitante), hándicap, total local y total visitante, línea central, por liga (N≥300), 60/40 cronológico, BH. Sanidad OK (ROI medio de cada lado ≈ −margen: ganador −6 %, hándicap −6,5/−7,5 %, totales de equipo −5/−8 %, empate −27 %). 623 pruebas: máximo z real 2,6 (nulo esperado 3,6) → **0 ventajas**. 'Random match' (166) vuelve a salir +100 % = lectura inválida, se descarta. Convención hándicap: local gana si a+P7>b; visitante si b+P8>a (None=0).
+- Cobertura de marcadores: de 197.437 resultados, los 102.758 ilegibles son TODOS generadores de azar o juegos (cricket de cartas, carreras, atletismo virtual, póker, loterías, WWE con 'método de victoria', etc.); no hay tenis real, e-tenis ni snooker en esta ventana. No hay deporte de humanos sin cribar por falta de lector.
+- VEREDICTO WIDE (15/12): los mercados ESTÁTICOS prepartido (total, hándicap, ganador, totales por equipo) están bien calibrados en todo el wide con potencia para ROI ≥ ~10 % por liga. Lo no cribado: EN VIVO por estado (tras set/periodo) con la lectura propia, y potencia más fina (ROI 3–6 %) que exige 3–4× más días. Se repite `wide_criba.py` y `wide_criba2.py` cuando haya más datos.
 - D: modelo exacto de 1–2 candidatas con preregistro.
 - E: correlación con TT. F: sombra ≥ 7 días en el bot privado.
 
 ## Registro de pruebas (cada una cuenta para la corrección múltiple)
-- C1: 144 (total central, liga x lado). Acumulado de este ciclo: 144.
+- C1: 144 (total central, liga x lado). C2: 623 (ganador, hándicap, totales de equipo). Acumulado de este ciclo: 767. Mayor z real: 2,6.
