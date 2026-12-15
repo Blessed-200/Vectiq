@@ -363,7 +363,7 @@ class Collector:
             self.finals[gid] = (done, sum(a + b for a, b in done))
             self._calibra_final(gid)
             self._sombra_final(gid)
-            self._lab("final", gid, self.finals[gid][1])
+            self._lab("final", gid, self.finals[gid][1], self.finals[gid][0])
             if self.book is not None and masters.is_masters(prev):
                 self.book.add_match(gid, done)
             for book in (self.ledger, self.shadow, self.mledger, self.cand, self.st2, self.st3, self.st4, self.st5, self.st0, self.sombra):
@@ -384,7 +384,7 @@ class Collector:
         self.finals[gid] = (done, sum(a + b for a, b in done))
         self._calibra_final(gid)
         self._sombra_final(gid)
-        self._lab("final", gid, self.finals[gid][1])
+        self._lab("final", gid, self.finals[gid][1], self.finals[gid][0])
         if self.book is not None and masters.is_masters(st):
             self.book.add_match(gid, done)
         total = sum(a + b for a, b in done)

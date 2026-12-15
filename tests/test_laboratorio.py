@@ -74,3 +74,20 @@ def test_without_token_nothing_is_sent(tmp_path):
                   send=lambda txt, chat: sent.append(txt), updates=lambda offset: [])
     lab.tick(1_800_000_000.0)
     assert lab.observe(state()) is not None and sent == []
+
+
+def test_player_total_alerts_once_and_settles_on_his_points(tmp_path):
+    from vectiq.signals import jugador
+    n = 15
+    model = jugador.Model(dict(mu=[0.0] * n, sd=[1.0] * n, coef=[1.0] + [0.0] * (n - 1), intercept=0.4, threshold=0.0))
+    sent = []
+    lab = LabLive(tmp_path / "lab.sqlite", token="T", chat_id="1", model=flat_model(), jmodel=model,
+                  send=lambda txt, chat: sent.append(txt) or 1, updates=lambda o: [])
+    s = state()
+    s.quotes += [Quote(1, "match", 15, "team_total_home", side, 45.5, 1.85, False, False) for side in ("over", "under")]
+    assert lab.observe_player(s, s.fetched_ms) is not None
+    assert lab.observe_player(s, s.fetched_ms + 5000) is None
+    assert "PRUEBA JUGADOR" in sent[0]
+    lab.final(1, 70, [(5, 11)] * 4)                       # home scored 20
+    side, result = lab.db.execute("SELECT side,result FROM jbets").fetchone()
+    assert result == ("W" if side == "under" else "L")
