@@ -250,9 +250,9 @@ class LabLive:
         self.db.commit()
         side = "MENOS DE" if pick["side"] == "under" else "MÁS DE"
         floor = math.ceil((1 + self.jmodel.threshold) / pick["p"] * 100) / 100
-        text = (f"🧪 <b>PRUEBA JUGADOR · {html.escape(pick['player'])}</b>\n"
+        text = (f"🧪 <b>PRUEBA JUGADOR · <code>{html.escape(pick['player'])}</code></b>\n"
                 f"<b>{side} {pick['line']:g} puntos DEL JUGADOR @ {pick['price']:.2f}</b>\n"
-                f"{html.escape(s.home)} vs {html.escape(s.away)} · {html.escape(league)}\n"
+                f"<code>{html.escape(s.home)}</code> vs <code>{html.escape(s.away)}</code> · {html.escape(league)}\n"
                 f"Antes de empezar · acierto estimado {pick['p'] * 100:.0f} % · no tomar por debajo de {floor:.2f} ni con otra línea\n"
                 f"Si hay otra alerta de este partido, cuentan como UNA sola apuesta. Hora Cuba {_cuba(t)}")
         if self._send(text):
@@ -284,7 +284,7 @@ class LabLive:
         when = "antes de empezar" if p["k"] == 0 else f"tras {p['k']} set(s): {p['sets'].replace(';', ' · ')}"
         floor = math.ceil((1 + self.model.threshold) / p["p"] * 100) / 100
         return (f"<b>LAB · {side} {p['line']:g} puntos @ {p['price']:.2f}</b>\n"
-                f"{html.escape(s.home)} vs {html.escape(s.away)}\n{html.escape(s.league or '')} · {when}\n"
+                f"<code>{html.escape(s.home)}</code> vs <code>{html.escape(s.away)}</code>\n{html.escape(s.league or '')} · {when}\n"
                 f"Acierto estimado {p['p'] * 100:.0f} % · no tomar por debajo de {floor:.2f} ni con otra línea\n"
                 f"Hora Cuba {_cuba(p['t'])}")
 
