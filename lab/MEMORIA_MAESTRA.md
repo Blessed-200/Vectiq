@@ -48,3 +48,14 @@ Datos: descargar `lab.sqlite` del release `ledger` (tablas `bets` azul, `pbets` 
 - Resultados con la cinta de último estado pierden puntos finales: usar resultados oficiales o partido completo (FS ≥ 4).
 - Lecturas invertidas de mercados (par/impar) y funciones de marcador equivocadas dan "ventajas" de +50–100 % falsas.
 - Hipótesis ya muertas para la azul (no filtran mejor que quitar al azar): rasgos de la verde, sets aplastados, ligas/mujeres/nombres, topes de apuestas abiertas, precio ≤ 2,20, apuesta de rescate al Over (−26 %), resultado previo predice el siguiente (no), horario (no).
+
+## 8. Pasada "científica" 16/12 (prompt de la colaboradora; chat leído entero)
+- Qué es: la colaboradora NO inspeccionó el repo; aportó literatura y 5 líneas (jugador dinámico, pareja/no transitividad, distribución generativa del total, decisión secuencial, regresión simbólica) + regla de oro: el 60 % es dirección, no resultado obligatorio (evita sobreajuste). Papers verificados en OpenAlex (8/10 existen: MOT-SR, LLM-PySR, conformal secuencial, Dynamic BT, PNAS "More you automate", Dominicy-Ley-Swan). NO encontrados: JMLR "no transitividad" y resumen de congreso "Does Momentum Matter" (sin verificar; no citar).
+- Herramientas: instalados sympy, numba, statsmodels, duckdb, gplearn, pysr (PySR sin Julia: host julialang bloqueado → usar gplearn). Wolfram y OpenAlex disponibles como MCP.
+- Scripts: lab/scripts/pd_tabla.py, pd_feat.py, pd_wf.py, pd_incr.py, pd_regimen_sr.py (datos en /home/claude/data/pd_*.pkl; 27.597 partidos completos, 8 semanas).
+- Resultados (≈12 hipótesis, 0 supervivientes claras):
+  * Residuo prepartido (final − centro de la casa): media −5,6, sd 21,3. Pendiente final~centro = 0,40 ±0,06 (estable 0,24–0,52 por semana): la variación de la línea de la casa es sobre todo ruido (sd del centro solo 2,3 pts), PERO la azul ya lo absorbe (coef extra −0,01, t −0,09).
+  * Estado dinámico de jugador/pareja/fatiga/revancha (walk-forward, ridge): mejora RMSE 0,34 % (5/5 semanas; placebo −0,34 %). Sobre alertas azul (2.423): coef 0,58 (t 1,3–1,5), por semana 0,17/0,12/1,42; quintil superior +1 pp, inferior −2,7 pp → candidato débil, NO eureka. Re-probar con más semanas / en sombra.
+  * Regimen de liga (residuo reciente 20/60 partidos): 0 %. Regresión simbólica gplearn sobre el residuo: −0,06 %.
+  * Rachas: no hay dependencia (coef por pérdida previa 0,001, t 0,06); racha máx observada 8 vs simulada media 9 (p95 12) → rachas = varianza normal, no reaccionar.
+- Veredicto: la información prepartido de jugadores/parejas ya está casi agotada; el mayor margen sigue estando en la política p-primero y en información EN VIVO (puntos del set, ritmo), no en el historial.
