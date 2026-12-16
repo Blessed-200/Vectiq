@@ -27,11 +27,15 @@ SSEED = Path(__file__).with_name("selecta_seed.json")
 DAY_SHIFT_MS = 11 * 3600_000          # betting day starts 6 AM Cuba = 11:00 UTC
 POLL_S = 30.0
 STALE_MS = 24 * 3600_000
+PSTAR = 0.576  # AZUL-P: umbral de probabilidad (≈106 alertas/día; fijado con la semana W50, ver lab/AZUL_MEMORIA.md)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS bets(
   game_id INTEGER PRIMARY KEY, ts_ms INTEGER, players TEXT, league TEXT, k INTEGER, sets TEXT, side TEXT, line REAL,
   price REAL, prob REAL, ev REAL, model TEXT, sent INTEGER DEFAULT 0, final_total INTEGER, result TEXT, pnl REAL);
+CREATE TABLE IF NOT EXISTS pbets(
+  game_id INTEGER PRIMARY KEY, ts_ms INTEGER, players TEXT, league TEXT, k INTEGER, sets TEXT, side TEXT, line REAL,
+  price REAL, prob REAL, ev REAL, model TEXT, sent INTEGER DEFAULT 0, final_total INTEGER, result TEXT, pnl REAL, same_blue INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS players(name TEXT PRIMARY KEY, w REAL, s REAL, t INTEGER);
 CREATE TABLE IF NOT EXISTS games(game_id INTEGER PRIMARY KEY, ts_ms INTEGER, state TEXT);
 CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);
@@ -167,17 +171,35 @@ class LabLive:
         self.observe_selecta(s, t, rows)
         self.db.execute("INSERT OR REPLACE INTO games VALUES(?,?,?)", (s.game_id, t, json.dumps(g, ensure_ascii=False)))
         pick = self.model.pick(rows)
-        if pick is None or self.db.execute("SELECT 1 FROM bets WHERE game_id=?", (s.game_id,)).fetchone():
+        pp = self.model.pick(rows, pmin=PSTAR)
+        had = self.db.execute("SELECT 1 FROM bets WHERE game_id=?", (s.game_id,)).fetchone()
+        blue = None
+        if pick is not None and not had:
+            self.db.execute("INSERT INTO bets(game_id,ts_ms,players,league,k,sets,side,line,price,prob,ev,model) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                            (s.game_id, t, f"{s.home} vs {s.away}", s.league, pick["k"], pick["sets"], pick["side"],
+                             pick["line"], pick["price"], pick["p"], pick["ev"], self.model.version))
             self.db.commit()
-            return None
-        self.db.execute("INSERT INTO bets(game_id,ts_ms,players,league,k,sets,side,line,price,prob,ev,model) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                        (s.game_id, t, f"{s.home} vs {s.away}", s.league, pick["k"], pick["sets"], pick["side"],
-                         pick["line"], pick["price"], pick["p"], pick["ev"], self.model.version))
+            also = pp is not None and (pp["side"], pp["line"]) == (pick["side"], pick["line"])
+            if self._send(self.message(s, pick, also_p=also)):
+                self.db.execute("UPDATE bets SET sent=1 WHERE game_id=?", (s.game_id,))
+            blue = pick
+        self._observe_p(s, t, pp)
         self.db.commit()
-        if self._send(self.message(s, pick)):
-            self.db.execute("UPDATE bets SET sent=1 WHERE game_id=?", (s.game_id,))
-            self.db.commit()
-        return pick
+        return blue
+
+    def _observe_p(self, s: MatchState, t: int, pp: dict | None) -> None:
+        """AZUL-P: misma azul, pero cruza el partido por probabilidad (puede esperar a un set posterior)."""
+        if pp is None or self.db.execute("SELECT 1 FROM pbets WHERE game_id=?", (s.game_id,)).fetchone():
+            return
+        b = self.db.execute("SELECT side,line FROM bets WHERE game_id=?", (s.game_id,)).fetchone()
+        same = int(b is not None and (b[0], b[1]) == (pp["side"], pp["line"]))
+        self.db.execute("INSERT INTO pbets(game_id,ts_ms,players,league,k,sets,side,line,price,prob,ev,model,same_blue) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (s.game_id, t, f"{s.home} vs {s.away}", s.league, pp["k"], pp["sets"], pp["side"], pp["line"],
+                         pp["price"], pp["p"], pp["ev"], self.model.version + "-P", same))
+        self.db.commit()
+        # si es la misma apuesta que la azul ya enviada, no se repite el mensaje (la azul la marcó con 🔷)
+        if not same and self._send(self.message(s, pp, tag="AZUL-P")):
+            self.db.execute("UPDATE pbets SET sent=1 WHERE game_id=?", (s.game_id,))
 
     # -- PRUEBA SELECTA: point-by-point model + the other markets, few stricter alerts ---------------
     def observe_market(self, s: MatchState, t: int) -> None:
@@ -291,7 +313,7 @@ class LabLive:
             pnl = 0.0 if result == "P" else (price - 1 if result == "W" else -1.0)
             self.db.execute("UPDATE jbets SET points=?, result=?, pnl=? WHERE game_id=?", (got, result, pnl, game_id))
 
-    def message(self, s: MatchState, p: dict, tier: bool = True) -> str:
+    def message(self, s: MatchState, p: dict, tier: bool = True, tag: str = "LAB", also_p: bool = False) -> str:
         side = "MENOS DE" if p["side"] == "under" else "MÁS DE"
         when = "antes de empezar" if p["k"] == 0 else f"tras {p['k']} set(s): {p['sets'].replace(';', ' · ')}"
         floor = math.ceil((1 + self.model.threshold) / p["p"] * 100) / 100
@@ -299,7 +321,8 @@ class LabLive:
         if tier:
             name, icon, mult = tier_of(p["p"])
             nivel = f"{icon} <b>NIVEL {name}</b> · apuesta x{mult:g}\n"
-        return (nivel + f"<b>LAB · {side} {p['line']:g} puntos @ {p['price']:.2f}</b>\n"
+        marca = "🔷 también AZUL-P\n" if also_p else ""
+        return (nivel + marca + f"<b>{tag} · {side} {p['line']:g} puntos @ {p['price']:.2f}</b>\n"
                 f"<code>{html.escape(s.home)}</code> vs <code>{html.escape(s.away)}</code>\n{html.escape(s.league or '')} · {when}\n"
                 f"Acierto estimado {p['p'] * 100:.0f} % · no tomar por debajo de {floor:.2f} ni con otra línea\n"
                 f"Hora Cuba {_cuba(p['t'])}")
@@ -321,11 +344,18 @@ class LabLive:
             result = "P" if total == line else ("W" if won else "L")
             pnl = 0.0 if result == "P" else (price - 1 if result == "W" else -1.0)
             self.db.execute("UPDATE bets SET final_total=?, result=?, pnl=? WHERE game_id=?", (total, result, pnl, game_id))
+        rowp = self.db.execute("SELECT side,line,price FROM pbets WHERE game_id=? AND result IS NULL", (game_id,)).fetchone()
+        if rowp:
+            side, line, price = rowp
+            won = total < line if side == "under" else total > line
+            result = "P" if total == line else ("W" if won else "L")
+            pnl = 0.0 if result == "P" else (price - 1 if result == "W" else -1.0)
+            self.db.execute("UPDATE pbets SET final_total=?, result=?, pnl=? WHERE game_id=?", (total, result, pnl, game_id))
         self.db.commit()
 
     # -- commands and daily report -------------------------------------------------------------
     def summary(self, since_ms: int = 0, until_ms: int = 2**62, table: str = "bets") -> dict:
-        table = table if table in ("jbets", "sbets") else "bets"
+        table = table if table in ("jbets", "sbets", "pbets") else "bets"
         rows = self.db.execute(f"SELECT result,pnl FROM {table} WHERE ts_ms>=? AND ts_ms<?", (since_ms, until_ms)).fetchall()
         done = [r for r in rows if r[0] in ("W", "L")]
         won = sum(r[0] == "W" for r in done)
@@ -371,6 +401,9 @@ class LabLive:
                 x = self.summary(start, start + 86_400_000, "sbets")
                 if x["alerts"]:
                     self._send(self.report("⭐ SELECTA, resumen del día", x))
+                pq = self.summary(start, start + 86_400_000, "pbets")
+                if pq["alerts"]:
+                    self._send(self.report("🔷 AZUL-P, resumen del día", pq))
             for gid, ts in self.db.execute("SELECT game_id,ts_ms FROM games").fetchall():
                 if now_ms - ts > STALE_MS:
                     self.core.games.pop(gid, None)
@@ -403,4 +436,5 @@ class LabLive:
                 if ts:
                     self._send(ts)
                 self._send(self.report("PRUEBA JUGADOR, desde el inicio", self.summary(table="jbets")))
+                self._send(self.report("🔷 AZUL-P, desde el inicio", self.summary(table="pbets")))
                 self._send(self.report("⭐ SELECTA, desde el inicio", self.summary(table="sbets")))

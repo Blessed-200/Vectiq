@@ -7,10 +7,11 @@ from vectiq.signals.lab_live import LabLive
 from vectiq.signals import laboratorio as L
 cand = []; cur = {}
 orig = L.Model.pick
-def spy(self, rows):
+def spy(self, rows, pmin=0.0):
     for r in rows:
+        if pmin: continue
         p = self.prob(r['x']); cand.append((cur['gid'], cur['t'], r['k'], r['side'], r['line'], r['price'], p))
-    return orig(self, rows)
+    return orig(self, rows, pmin)
 L.Model.pick = spy
 recs = []
 for f in sorted(glob.glob('/home/claude/data/new/*.jsonl.zst')):
@@ -36,3 +37,9 @@ c['final'] = c.gid.map(fin); c = c[c.final.notna()].copy()
 c['y'] = np.where(c.side == 'under', c.final < c.line, c.final > c.line).astype(int); c = c[c.final != c.line]
 c['day'] = pd.to_datetime(c.t, unit='ms').dt.strftime('%m-%d')
 c.to_pickle('/home/claude/data/ciego_cands.pkl'); print('filas candidatas liquidables', len(c), 'partidos', c.gid.nunique(), c.day.value_counts().sort_index().to_dict())
+# ---- paridad: la rama AZUL-P de la clase viva contra la política offline sobre las mismas filas
+pb = pd.read_sql('select game_id,ts_ms,side,line,prob,same_blue,result from pbets', lab.db)
+off = c[(c.p >= 0.576) & (c.ev >= lab.model.threshold)].sort_values(['t', 'ev'], ascending=[True, False]).drop_duplicates('gid')
+j = pb.merge(off[['gid', 't', 'side', 'line']].rename(columns={'gid': 'game_id', 't': 'ts_ms'}), on=['game_id', 'ts_ms', 'side', 'line'])
+print('AZUL-P viva: %d apuestas | offline (liquidables): %d | idénticas (partido, instante, lado, línea): %d | misma que la azul: %d' % (len(pb), len(off), len(j), int(pb.same_blue.sum())))
+print(lab.summary(table='pbets'), lab.summary())

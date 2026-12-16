@@ -57,7 +57,8 @@ def test_live_sends_once_binds_one_chat_and_settles(tmp_path):
     assert lab._kv("chat") != "42"                      # not readable in the public state file
     assert lab.observe(state()) is not None
     assert lab.observe(state(t=1_800_000_005_000)) is None
-    assert [c for c, _ in sent] == ["42", "42"]
+    assert [c for c, t in sent if "AZUL-P" not in t] == ["42", "42"]     # la azul: bienvenida + una alerta
+    assert lab.db.execute("SELECT COUNT(*) FROM pbets").fetchone()[0] <= 1     # AZUL-P: como mucho una por partido
     lab.reopen()
     assert lab.observe(state(sets=[(11, 4)], live=True, t=1_800_000_300_000)) is None   # one alert per match
     side, line, price = lab.db.execute("SELECT side,line,price FROM bets").fetchone()
@@ -66,6 +67,9 @@ def test_live_sends_once_binds_one_chat_and_settles(tmp_path):
     assert result == ("W" if side == "under" else "L")
     assert math.isclose(pnl, price - 1 if result == "W" else -1.0)
     assert json.loads(json.dumps(lab.summary()))["settled"] == 1
+    rp = lab.db.execute("SELECT result FROM pbets").fetchall()
+    assert all(r[0] in ("W", "L") for r in rp)                 # la rama P también se liquida
+    assert lab.summary(table="pbets")["alerts"] == len(rp)
 
 
 def test_without_token_nothing_is_sent(tmp_path):

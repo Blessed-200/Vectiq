@@ -138,11 +138,12 @@ class Model:
         z = self.b0 + sum(c * (v - m) / s for c, v, m, s in zip(self.coef, x, self.mu, self.sd))
         return 1.0 / (1.0 + math.exp(-z))
 
-    def pick(self, rows: list[dict]) -> dict | None:
+    def pick(self, rows: list[dict], pmin: float = 0.0) -> dict | None:
+        """pmin > 0: política 'p-primero' (AZUL-P): además del suelo de EV exige probabilidad >= pmin."""
         best = None
         for r in rows:
             p = self.prob(r["x"])
             ev = p * r["price"] - 1
-            if ev >= self.threshold and (best is None or ev > best["ev"]):
+            if ev >= self.threshold and p >= pmin and (best is None or ev > best["ev"]):
                 best = dict(r, p=p, ev=ev)
         return best
