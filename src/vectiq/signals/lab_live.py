@@ -63,6 +63,18 @@ def ladder_rows(s: MatchState) -> list[tuple[float, float, float, bool]]:
                   for ln, v in by.items() if "over" in v and "under" in v)
 
 
+TIERS = ((0.60, "A+", "🟢", 2.0), (0.58, "A", "🟡", 1.5), (0.54, "B", "⚪", 1.0), (0.0, "C", "🔻", 0.5))
+
+
+def tier_of(p: float) -> tuple[str, str, float]:
+    """Nivel de la alerta azul según la probabilidad del propio modelo (calibrado: pendiente ≈ 1 en 3 semanas de prueba)
+    y multiplicador de apuesta sugerido. No cambia qué alertas se envían, solo las etiqueta."""
+    for lo, name, icon, mult in TIERS:
+        if p >= lo:
+            return name, icon, mult
+    return TIERS[-1][1], TIERS[-1][2], TIERS[-1][3]
+
+
 class LabLive:
     def __init__(self, path: Path | str, token: str | None = None, chat_id: str | None = None,
                  model: laboratorio.Model | None = None, send=None, updates=None, jmodel: jugador.Model | None = None,
@@ -202,7 +214,7 @@ class LabLive:
         self.db.execute("INSERT INTO sbets(game_id,ts_ms,players,side,line,price,prob,ev) VALUES(?,?,?,?,?,?,?,?)",
                         (gid, t, f"{s.home} vs {s.away}", best["side"], best["line"], best["price"], best["p"], best["ev"]))
         self.db.commit()
-        text = "⭐ <b>PRUEBA SELECTA</b> · pocas y más exigentes\n" + self.message(s, best).replace("<b>LAB · ", "<b>")
+        text = "⭐ <b>PRUEBA SELECTA</b> · pocas y más exigentes\n" + self.message(s, best, tier=False).replace("<b>LAB · ", "<b>")
         floor = math.ceil((1 + self.smodel.threshold) / best["p"] * 100) / 100
         text = text.split("Acierto estimado")[0] + (
             f"Acierto estimado {best['p'] * 100:.0f} % · no tomar por debajo de {floor:.2f} ni con otra línea\n"
@@ -279,11 +291,15 @@ class LabLive:
             pnl = 0.0 if result == "P" else (price - 1 if result == "W" else -1.0)
             self.db.execute("UPDATE jbets SET points=?, result=?, pnl=? WHERE game_id=?", (got, result, pnl, game_id))
 
-    def message(self, s: MatchState, p: dict) -> str:
+    def message(self, s: MatchState, p: dict, tier: bool = True) -> str:
         side = "MENOS DE" if p["side"] == "under" else "MÁS DE"
         when = "antes de empezar" if p["k"] == 0 else f"tras {p['k']} set(s): {p['sets'].replace(';', ' · ')}"
         floor = math.ceil((1 + self.model.threshold) / p["p"] * 100) / 100
-        return (f"<b>LAB · {side} {p['line']:g} puntos @ {p['price']:.2f}</b>\n"
+        nivel = ""
+        if tier:
+            name, icon, mult = tier_of(p["p"])
+            nivel = f"{icon} <b>NIVEL {name}</b> · apuesta x{mult:g}\n"
+        return (nivel + f"<b>LAB · {side} {p['line']:g} puntos @ {p['price']:.2f}</b>\n"
                 f"<code>{html.escape(s.home)}</code> vs <code>{html.escape(s.away)}</code>\n{html.escape(s.league or '')} · {when}\n"
                 f"Acierto estimado {p['p'] * 100:.0f} % · no tomar por debajo de {floor:.2f} ni con otra línea\n"
                 f"Hora Cuba {_cuba(p['t'])}")
@@ -315,6 +331,23 @@ class LabLive:
         won = sum(r[0] == "W" for r in done)
         return {"alerts": len(rows), "settled": len(done), "won": won, "lost": len(done) - won,
                 "units": round(sum(r[1] for r in done), 2)}
+
+    def tier_summary(self) -> str:
+        rows = self.db.execute("SELECT prob,result,pnl FROM bets WHERE result IN ('W','L')").fetchall()
+        out, w_units, w_staked = [], 0.0, 0.0
+        for lo, name, icon, mult in TIERS:
+            hi = next((t[0] for t in reversed(TIERS) if t[0] > lo), 9.0)
+            x = [r for r in rows if lo <= r[0] < hi]
+            if not x:
+                continue
+            won = sum(r[1] == "W" for r in x)
+            out.append(f"{icon} {name}: {len(x)} · acierto {100 * won / len(x):.0f} % · {sum(r[2] for r in x):+.1f} u")
+            w_units += mult * sum(r[2] for r in x)
+            w_staked += mult * len(x)
+        if not out:
+            return ""
+        return "<b>LAB por nivel</b> (A+ ≥60 %, A 58–60, B 54–58, C <54, probabilidad del modelo)\n" + "\n".join(out) + \
+            f"\nCon la escalera x2 / x1.5 / x1 / x0.5: {w_units:+.1f} u sobre {w_staked:.0f} u apostadas"
 
     def report(self, title: str, m: dict) -> str:
         hit = f"{100 * m['won'] / m['settled']:.0f} %" if m["settled"] else "-"
@@ -366,5 +399,8 @@ class LabLive:
                 self._send("<b>LAB activado.</b> Este canal es solo tuyo. Escribe /resumen para ver cómo va.")
             elif text.startswith("/resumen") and chat == self.chat():
                 self._send(self.report("desde el inicio", self.summary()))
+                ts = self.tier_summary()
+                if ts:
+                    self._send(ts)
                 self._send(self.report("PRUEBA JUGADOR, desde el inicio", self.summary(table="jbets")))
                 self._send(self.report("⭐ SELECTA, desde el inicio", self.summary(table="sbets")))

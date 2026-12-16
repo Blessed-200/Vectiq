@@ -119,3 +119,11 @@ def test_selecta_alerts_once_and_settles(tmp_path):
     lab.final(1, 70, [(11, 5)] * 4)
     side, result = lab.db.execute("SELECT side,result FROM sbets").fetchone()
     assert result == ("W" if side == "under" else "L")
+
+
+def test_niveles_de_la_azul():
+    from vectiq.signals.lab_live import tier_of
+    assert tier_of(0.65)[0] == "A+" and tier_of(0.60)[0] == "A+"
+    assert tier_of(0.59)[0] == "A" and tier_of(0.58)[0] == "A"
+    assert tier_of(0.55)[0] == "B" and tier_of(0.54)[0] == "B"
+    assert tier_of(0.50)[0] == "C" and tier_of(0.50)[2] == 0.5
