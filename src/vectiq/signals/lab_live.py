@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import logging
 import math
 import os
 import sqlite3
@@ -19,8 +20,10 @@ from pathlib import Path
 
 from vectiq.feed.schema import MatchState
 from vectiq.notify import telegram
-from vectiq.signals import jugador, laboratorio, selecta
+from vectiq.signals import herramienta, jugador, laboratorio, selecta
+from vectiq.signals.herramienta import TIERS, tier_of  # noqa: F401  (se reexportan: la escalera vive en herramienta.py)
 
+log = logging.getLogger(__name__)
 SEED = Path(__file__).with_name("laboratorio_seed.json")
 JSEED = Path(__file__).with_name("jugador_seed.json")
 SSEED = Path(__file__).with_name("selecta_seed.json")
@@ -50,6 +53,10 @@ CREATE TABLE IF NOT EXISTS shist(name TEXT, t INTEGER, resid REAL);
 CREATE TABLE IF NOT EXISTS sgames(game_id INTEGER PRIMARY KEY, ts_ms INTEGER, state TEXT);
 CREATE TABLE IF NOT EXISTS jratings(k TEXT PRIMARY KEY, w REAL, s REAL, t INTEGER);
 CREATE TABLE IF NOT EXISTS jgames(game_id INTEGER PRIMARY KEY, ts_ms INTEGER, state TEXT);
+CREATE TABLE IF NOT EXISTS hbets(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, game_id INTEGER, ts_ms INTEGER, rule TEXT, players TEXT, league TEXT, k INTEGER,
+  sets TEXT, inplay INTEGER, side TEXT, line REAL, price REAL, prob REAL, psel REAL, nth INTEGER, mult REAL, status TEXT,
+  sent INTEGER DEFAULT 0, final_total INTEGER, result TEXT, pnl REAL);
 """
 
 
@@ -67,22 +74,12 @@ def ladder_rows(s: MatchState) -> list[tuple[float, float, float, bool]]:
                   for ln, v in by.items() if "over" in v and "under" in v)
 
 
-TIERS = ((0.60, "A+", "🟢", 2.0), (0.58, "A", "🟡", 1.5), (0.54, "B", "⚪", 1.0), (0.0, "C", "🔻", 0.5))
-
-
-def tier_of(p: float) -> tuple[str, str, float]:
-    """Nivel de la alerta azul según la probabilidad del propio modelo (calibrado: pendiente ≈ 1 en 3 semanas de prueba)
-    y multiplicador de apuesta sugerido. No cambia qué alertas se envían, solo las etiqueta."""
-    for lo, name, icon, mult in TIERS:
-        if p >= lo:
-            return name, icon, mult
-    return TIERS[-1][1], TIERS[-1][2], TIERS[-1][3]
-
-
 class LabLive:
     def __init__(self, path: Path | str, token: str | None = None, chat_id: str | None = None,
                  model: laboratorio.Model | None = None, send=None, updates=None, jmodel: jugador.Model | None = None,
-                 smodel: selecta.Model | None = None) -> None:
+                 smodel: selecta.Model | None = None, legacy_send: bool = False) -> None:
+        self.legacy_send = legacy_send          # azul / AZUL-P / SELECTA / JUGADOR siguen registrando en papel, pero ya no avisan
+        self.pending: list[tuple] = []
         self.path = Path(path)
         self.token = token if token is not None else os.environ.get("VECTIQ_LAB_TOKEN") or None
         self.env_chat = chat_id if chat_id is not None else os.environ.get("VECTIQ_LAB_CHAT") or None
@@ -156,9 +153,18 @@ class LabLive:
         except Exception:  # noqa: BLE001 - a Telegram hiccup must not stop the collector
             return False
 
+    def _send_legacy(self, text: str) -> bool:
+        return self._send(text) if self.legacy_send else False
+
     # -- live path -----------------------------------------------------------------------------
     def observe(self, s: MatchState) -> dict | None:
-        """One live-list state. Returns the bet opened, if any."""
+        """One live-list state. Records the legacy paper tests, then settles the tool candidates queued for this state."""
+        try:
+            return self._observe_core(s)
+        finally:
+            self._drain(s)
+
+    def _observe_core(self, s: MatchState) -> dict | None:
         if "Masters" not in f"{s.league_en or ''} {s.league or ''}":
             return None
         t = int(s.fetched_ms)
@@ -180,7 +186,7 @@ class LabLive:
                              pick["line"], pick["price"], pick["p"], pick["ev"], self.model.version))
             self.db.commit()
             also = pp is not None and (pp["side"], pp["line"]) == (pick["side"], pick["line"])
-            if self._send(self.message(s, pick, also_p=also)):
+            if self._send_legacy(self.message(s, pick, also_p=also)):
                 self.db.execute("UPDATE bets SET sent=1 WHERE game_id=?", (s.game_id,))
             blue = pick
         self._observe_p(s, t, pp)
@@ -198,7 +204,7 @@ class LabLive:
                          pp["price"], pp["p"], pp["ev"], self.model.version + "-P", same))
         self.db.commit()
         # si es la misma apuesta que la azul ya enviada, no se repite el mensaje (la azul la marcó con 🔷)
-        if not same and self._send(self.message(s, pp, tag="AZUL-P")):
+        if not same and self._send_legacy(self.message(s, pp, tag="AZUL-P")):
             self.db.execute("UPDATE pbets SET sent=1 WHERE game_id=?", (s.game_id,))
 
     # -- PRUEBA SELECTA: point-by-point model + the other markets, few stricter alerts ---------------
@@ -241,7 +247,7 @@ class LabLive:
         text = text.split("Acierto estimado")[0] + (
             f"Acierto estimado {best['p'] * 100:.0f} % · no tomar por debajo de {floor:.2f} ni con otra línea\n"
             f"Si hay otra alerta de este partido, cuentan como UNA sola apuesta. Hora Cuba {_cuba(t)}")
-        if self._send(text):
+        if self._send_legacy(text):
             self.db.execute("UPDATE sbets SET sent=1 WHERE game_id=?", (gid,))
             self.db.commit()
         return best
@@ -289,7 +295,7 @@ class LabLive:
                 f"<code>{html.escape(s.home)}</code> vs <code>{html.escape(s.away)}</code> · {html.escape(league)}\n"
                 f"Antes de empezar · acierto estimado {pick['p'] * 100:.0f} % · no tomar por debajo de {floor:.2f} ni con otra línea\n"
                 f"Si hay otra alerta de este partido, cuentan como UNA sola apuesta. Hora Cuba {_cuba(t)}")
-        if self._send(text):
+        if self._send_legacy(text):
             self.db.execute("UPDATE jbets SET sent=1 WHERE game_id=?", (s.game_id,))
             self.db.commit()
         return pick
@@ -312,6 +318,142 @@ class LabLive:
             result = "P" if got == line else ("W" if (got < line) == (side == "under") else "L")
             pnl = 0.0 if result == "P" else (price - 1 if result == "W" else -1.0)
             self.db.execute("UPDATE jbets SET points=?, result=?, pnl=? WHERE game_id=?", (got, result, pnl, game_id))
+
+    # -- HERRAMIENTA ÚNICA (ver herramienta.py) ------------------------------------------------------
+    def st_bet(self, rule: str, s: MatchState, al) -> None:
+        """Hook de SOLO LECTURA: una ST (st0/st3/st5) abrió una apuesta en su libro. Se encola y se resuelve al terminar
+        observe() de ese mismo estado (así el modelo ya creó el partido y no se altera nada de producción)."""
+        if len(self.pending) < 500:
+            self.pending.append((rule, s, al))
+
+    def _drain(self, s: MatchState) -> None:
+        if not self.pending:
+            return
+        mine = [x for x in self.pending if x[1].game_id == s.game_id]
+        self.pending = [x for x in self.pending if x[1].game_id != s.game_id]
+        for rule, st, al in mine:
+            try:
+                self._tool_decide(rule, st, al)
+            except Exception:  # noqa: BLE001 - capa de prueba
+                log.warning("herramienta %s failed", rule, exc_info=True)
+
+    def _score(self, s: MatchState, t: int, line: float) -> tuple[float, dict] | None:
+        """Probabilidad azul de 'menos de LINE' en este instante (misma fila que el modelo habría puntuado)."""
+        g = self.core.games.get(s.game_id)
+        if g is None:
+            return None
+        k = len(laboratorio.done_sets(list(s.sets)))
+        seen = g["seen"]
+        if k not in seen:                      # el modelo no miró esta etapa: no se toca su estado
+            return None
+        seen.remove(k)
+        try:
+            rows = self.core.snapshot(s.game_id, t, s.live, list(s.sets), ladder_rows(s), s.league or s.league_en, s.home, s.away)
+        finally:
+            if k not in seen:
+                seen.append(k)
+        for r in rows:
+            if r["side"] == "under" and abs(r["line"] - line) < 1e-9:
+                return self.model.prob(r["x"]), r
+        return None
+
+    def _psel(self, s: MatchState, t: int, r: dict) -> float | None:
+        """Puntaje tipo SELECTA, solo para registrar y comparar jueces; no decide nada."""
+        try:
+            if s.game_id not in self.sel.games:
+                return None
+            g, ctx = self.sel.games[s.game_id], self.sel.context(s.game_id, t)
+            micro = selecta.vector(r["side"], r["line"], t, *ctx)
+            return self.smodel.prob(self.smodel.features(r, 0.5 if g["ph"] is None else g["ph"], g["diff"], micro))
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _tool_decide(self, rule: str, s: MatchState, al) -> None:
+        gid, t = s.game_id, int(s.fetched_ms)
+        if self.db.execute("SELECT 1 FROM hbets WHERE game_id=? AND rule=?", (gid, rule)).fetchone():
+            return
+        inplay = sum(getattr(al, "inplay", None) or (0, 0))
+        sc = self._score(s, t, al.line)
+        p, row = (sc[0], sc[1]) if sc else (None, None)
+        psel = self._psel(s, t, row) if row else None
+        prior = [dict(rule=r, prob=pr, mult=m) for r, pr, m in self.db.execute(
+            "SELECT rule,prob,mult FROM hbets WHERE game_id=? AND status='ok' ORDER BY id", (gid,))]
+        ok, why, nth, mult = herramienta.decide(rule, inplay, p, prior)
+        done = laboratorio.done_sets(list(s.sets))
+        sets = ";".join(f"{a}-{b}" for a, b in done)
+        self.db.execute(
+            "INSERT INTO hbets(game_id,ts_ms,rule,players,league,k,sets,inplay,side,line,price,prob,psel,nth,mult,status) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (gid, t, rule, f"{s.home} vs {s.away}", s.league, len(done), sets, inplay, "under", al.line, al.price, p, psel,
+             nth, mult if ok else 1.0, why))
+        self.db.commit()
+        if ok and self._send(self.tool_message(s, al, p, nth, mult, len(done), sets, t)):
+            self.db.execute("UPDATE hbets SET sent=1 WHERE game_id=? AND rule=?", (gid, rule))
+            self.db.commit()
+
+    def tool_message(self, s: MatchState, al, p: float | None, nth: int, mult: float, k: int, sets: str, t: int) -> str:
+        when = "antes de empezar" if k == 0 else f"tras {k} set(s): {sets.replace(';', ' · ')} · en el descanso"
+        if p is not None:
+            name, icon, _ = herramienta.tier_of(p)
+            head = f"{icon} <b>NIVEL {name}</b> · apuesta x{mult:g}\n"
+            est = f"Acierto estimado {p * 100:.0f} %"
+            fl = herramienta.floor_price(p)
+        else:
+            head = f"⚪ <b>SIN PUNTAJE</b> · apuesta x{mult:g}\n"
+            est = "Acierto estimado: sin puntaje (se conserva por la regla de la estrategia)"
+            fl = round(al.price * 0.96, 2)
+        extra = ("➕ <b>2ª alerta de este partido</b>: el puntaje no bajó. Suma a la anterior (misma idea, más dinero); máximo 2.\n"
+                 if nth == 2 else "")
+        return (head + extra + f"<b>MENOS DE {al.line:g} puntos @ {al.price:.2f}</b>\n"
+                f"<code>{html.escape(s.home)}</code> vs <code>{html.escape(s.away)}</code>\n{html.escape(s.league or '')} · {when}\n"
+                f"{est} · no tomar por debajo de {fl:.2f} ni con otra línea\n"
+                f"Hora Cuba {_cuba(t)}")
+
+    def tool_summary(self, since_ms: int = 0, until_ms: int = 2**62) -> dict:
+        rows = self.db.execute("SELECT result,pnl,mult,status FROM hbets WHERE ts_ms>=? AND ts_ms<?", (since_ms, until_ms)).fetchall()
+        ok = [r for r in rows if r[3] == "ok"]
+        done = [r for r in ok if r[0] in ("W", "L")]
+        won = sum(r[0] == "W" for r in done)
+        out = {"alerts": len(ok), "settled": len(done), "won": won, "lost": len(done) - won,
+               "staked": round(sum(r[2] for r in done), 2), "units": round(sum(r[1] for r in done), 2), "dropped": {}}
+        for r in rows:
+            if r[3] != "ok":
+                out["dropped"][r[3].replace("fuera: ", "")] = out["dropped"].get(r[3].replace("fuera: ", ""), 0) + 1
+        return out
+
+    def tool_report(self, title: str, m: dict) -> str:
+        hit = f"{100 * m['won'] / m['settled']:.0f} %" if m["settled"] else "-"
+        roi = f"{100 * m['units'] / m['staked']:+.1f} %" if m["staked"] else "-"
+        drop = ", ".join(f"{k} {v}" for k, v in m["dropped"].items()) or "ninguna"
+        return (f"<b>HERRAMIENTA · {title}</b>\nAlertas {m['alerts']} · liquidadas {m['settled']} · ganadas {m['won']} · "
+                f"perdidas {m['lost']} · acierto {hit}\nApostado {m['staked']:.1f} u · resultado {m['units']:+.2f} u · ROI {roi}\n"
+                f"Descartadas por el filtro: {drop}")
+
+    def tool_tiers(self) -> str:
+        rows = self.db.execute("SELECT prob,result,pnl,mult FROM hbets WHERE status='ok' AND result IN ('W','L')").fetchall()
+        out = []
+        for lo, name, icon, _ in herramienta.TIERS:
+            hi = next((t[0] for t in reversed(herramienta.TIERS) if t[0] > lo), 9.0)
+            x = [r for r in rows if r[0] is not None and lo <= r[0] < hi]
+            if x:
+                out.append(f"{icon} {name}: {len(x)} · acierto {100 * sum(r[1] == 'W' for r in x) / len(x):.0f} % · {sum(r[2] for r in x):+.1f} u")
+        n = [r for r in rows if r[0] is None]
+        if n:
+            out.append(f"⚪ sin puntaje: {len(n)} · acierto {100 * sum(r[1] == 'W' for r in n) / len(n):.0f} % · {sum(r[2] for r in n):+.1f} u")
+        return "<b>Por nivel</b> (A+ ≥60 %, A 58–60, B 54–58, C <54)\n" + "\n".join(out) if out else ""
+
+    def tool_laguna(self) -> str:
+        rows = self.db.execute("SELECT ts_ms,pnl FROM hbets WHERE status='ok' AND result IN ('W','L') ORDER BY ts_ms").fetchall()
+        if not rows:
+            return ""
+        eq = peak = 0.0
+        tpeak = rows[0][0]
+        for ts, pnl in rows:
+            eq += pnl
+            if eq >= peak:
+                peak, tpeak = eq, ts
+        dd, h = peak - eq, (rows[-1][0] - tpeak) / 3600000
+        return "Estás en máximo histórico." if dd < 1e-9 else f"Laguna actual: {dd:.1f} u bajo el máximo, hace {h:.1f} h."
 
     def message(self, s: MatchState, p: dict, tier: bool = True, tag: str = "LAB", also_p: bool = False) -> str:
         side = "MENOS DE" if p["side"] == "under" else "MÁS DE"
@@ -351,6 +493,11 @@ class LabLive:
             result = "P" if total == line else ("W" if won else "L")
             pnl = 0.0 if result == "P" else (price - 1 if result == "W" else -1.0)
             self.db.execute("UPDATE pbets SET final_total=?, result=?, pnl=? WHERE game_id=?", (total, result, pnl, game_id))
+        for rid, side, line, price, mult in self.db.execute(
+                "SELECT id,side,line,price,mult FROM hbets WHERE game_id=? AND result IS NULL", (game_id,)).fetchall():
+            result = "P" if total == line else ("W" if total < line else "L")
+            pnl = 0.0 if result == "P" else (mult * (price - 1) if result == "W" else -mult)
+            self.db.execute("UPDATE hbets SET final_total=?, result=?, pnl=? WHERE id=?", (total, result, pnl, rid))
         self.db.commit()
 
     # -- commands and daily report -------------------------------------------------------------
@@ -392,18 +539,22 @@ class LabLive:
             self._kv("day", str(day))
             if last is not None:
                 start = int(last) * 86_400_000 + DAY_SHIFT_MS
+                h = self.tool_summary(start, start + 86_400_000)
+                if h["alerts"]:
+                    self._send(self.tool_report("resumen del día", h))
+                    self._send(self.tool_laguna())
                 m = self.summary(start, start + 86_400_000)
                 if m["alerts"]:
-                    self._send(self.report("resumen del día", m))
+                    self._send_legacy(self.report("resumen del día", m))
                 j = self.summary(start, start + 86_400_000, "jbets")
                 if j["alerts"]:
-                    self._send(self.report("PRUEBA JUGADOR, resumen del día", j))
+                    self._send_legacy(self.report("PRUEBA JUGADOR, resumen del día", j))
                 x = self.summary(start, start + 86_400_000, "sbets")
                 if x["alerts"]:
-                    self._send(self.report("⭐ SELECTA, resumen del día", x))
+                    self._send_legacy(self.report("⭐ SELECTA, resumen del día", x))
                 pq = self.summary(start, start + 86_400_000, "pbets")
                 if pq["alerts"]:
-                    self._send(self.report("🔷 AZUL-P, resumen del día", pq))
+                    self._send_legacy(self.report("🔷 AZUL-P, resumen del día", pq))
             for gid, ts in self.db.execute("SELECT game_id,ts_ms FROM games").fetchall():
                 if now_ms - ts > STALE_MS:
                     self.core.games.pop(gid, None)
@@ -429,12 +580,17 @@ class LabLive:
                 continue
             if text.startswith("/start") and self.chat() is None and (msg.get("chat") or {}).get("type") == "private":
                 self._kv("chat", str(int(chat) ^ self._mask()))
-                self._send("<b>LAB activado.</b> Este canal es solo tuyo. Escribe /resumen para ver cómo va.")
+                self._send("<b>LAB activado.</b> Este canal es solo tuyo. Escribe /resumen para ver cómo va la herramienta.")
             elif text.startswith("/resumen") and chat == self.chat():
-                self._send(self.report("desde el inicio", self.summary()))
-                ts = self.tier_summary()
-                if ts:
-                    self._send(ts)
-                self._send(self.report("PRUEBA JUGADOR, desde el inicio", self.summary(table="jbets")))
-                self._send(self.report("🔷 AZUL-P, desde el inicio", self.summary(table="pbets")))
-                self._send(self.report("⭐ SELECTA, desde el inicio", self.summary(table="sbets")))
+                self._send(self.tool_report("desde el inicio", self.tool_summary()))
+                tt = self.tool_tiers()
+                if tt:
+                    self._send(tt)
+                lg = self.tool_laguna()
+                if lg:
+                    self._send(lg)
+            elif text.startswith("/observacion") and chat == self.chat():
+                self._send(self.report("azul (papel), desde el inicio", self.summary()))
+                self._send(self.report("PRUEBA JUGADOR (papel)", self.summary(table="jbets")))
+                self._send(self.report("🔷 AZUL-P (papel)", self.summary(table="pbets")))
+                self._send(self.report("⭐ SELECTA (papel)", self.summary(table="sbets")))

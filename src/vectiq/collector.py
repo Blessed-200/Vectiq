@@ -529,6 +529,7 @@ class Collector:
             return
         if not self.st3.open_bet(st3.signal_from(al, st3.STAKE_FRAC), s.fetched_ms, champ_id=s.league_id, start_ts=s.start_ts):
             return
+        self._lab("st_bet", "st3", s, al)          # herramienta única (solo lectura, canal de prueba)
         self._armed.discard(s.game_id)
         self._calibra_shadow("st3", self.st3, s, al.price, st3.STAKE_FRAC)
         if al.price < st3.ALERT_MIN_PRICE - 1e-9:
@@ -585,6 +586,7 @@ class Collector:
             return
         if not self.st0.open_bet(st0.signal_from(al, st0.STAKE_FRAC), s.fetched_ms, champ_id=s.league_id, start_ts=s.start_ts):
             return
+        self._lab("st_bet", "st0", s, al)
         if not ("st0" in self.alerts and self.notify_alert is not None and self.st3 is not None) or s.game_id in self._st0_fired:
             return
         self._st0_fired.add(s.game_id)
@@ -618,6 +620,7 @@ class Collector:
             return
         if not self.st5.open_bet(st5.signal_from(al, st5.STAKE_FRAC), s.fetched_ms, champ_id=s.league_id, start_ts=s.start_ts):
             return
+        self._lab("st_bet", "st5", s, al)
         if len(al.sets) not in st5.ALERT_K or not ("st5" in self.alerts and self.notify_alert is not None and self.st3 is not None) or s.game_id in self._st5_fired:
             return           # ST5 (same match, higher-probability rung) already told the user
         if not (st5.ALERT_EV_MIN < al.ev <= st5.ALERT_EV_MAX + 1e-9):
