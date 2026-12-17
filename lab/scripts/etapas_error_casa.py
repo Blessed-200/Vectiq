@@ -3,7 +3,7 @@ import pandas as pd,numpy as np
 d=pd.read_pickle('/home/claude/data/d.pkl')
 print('filas',len(d),'partidos',d.gid.nunique(),'k:',sorted(d.k.unique()),'pl rango',d.pl.min(),d.pl.max())
 d['u']=np.where(d.y==1,d.price-1,-1.0)
-d['ini']=(d.pl>0).astype(int)
+d['ini']=0  # CORREGIDO 17/12: 'pl' NO es set iniciado (es un nivel de jugador); el universo d solo tiene los 4 descansos k=0..3
 # una fila por (partido, etapa, set iniciado, lado, línea): la primera vista
 f=d.sort_values('t').drop_duplicates(['gid','k','ini','side','line'])
 def tab(x,by):
