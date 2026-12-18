@@ -249,3 +249,24 @@ def test_plain_fallback_when_the_collapsible_block_is_rejected(tmp_path):
     lab.st_bet("st0", s0, SimpleNamespace(line=104.5, price=2.18, inplay=(0, 0)))
     lab.observe(s0)
     assert "<blockquote" in sent[0] and "<i>" in sent[-1] and lab.db.execute("SELECT sent FROM hbets").fetchone()[0] == 1
+
+
+def test_reply_with_taken_price_measures_real_roi(tmp_path):
+    sent = []
+    ids = iter(range(100, 200))
+    box = {"u": [{"update_id": 1, "message": {"text": "/start", "chat": {"id": 42, "type": "private"}}}]}
+    def snd(txt, chat):
+        sent.append(txt)
+        return next(ids)
+    lab = LabLive(tmp_path / "lab.sqlite", token="T", chat_id=None, model=flat_model(9.0), send=snd, updates=lambda o: box["u"])
+    lab.tick(1_800_000_000.0)
+    s0 = state()
+    lab.st_bet("st0", s0, SimpleNamespace(line=104.5, price=2.18, inplay=(0, 0)))
+    lab.observe(s0)
+    mid = lab.db.execute("SELECT mid FROM hbets").fetchone()[0]
+    assert mid is not None and "responde a este mensaje" in sent[-1]
+    box["u"] = [{"update_id": 2, "message": {"text": "2,06", "chat": {"id": 42, "type": "private"}, "reply_to_message": {"message_id": mid}}}]
+    lab.tick(1_800_000_100.0)
+    assert lab.db.execute("SELECT taken FROM hbets").fetchone()[0] == 2.06 and "Anotado" in sent[-1]
+    lab.final(1, 70)
+    assert "Tu cuota real" in lab.tool_report("x", lab.tool_summary()) and "-0.12" in lab.real_price_line()

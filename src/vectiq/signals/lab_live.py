@@ -98,6 +98,11 @@ class LabLive:
             self.db.close()
         self.db = sqlite3.connect(self.path, timeout=10)
         self.db.executescript(SCHEMA)
+        for col in ("mid INTEGER", "taken REAL"):          # id del mensaje (para responderle) y cuota realmente tomada
+            try:
+                self.db.execute(f"ALTER TABLE hbets ADD COLUMN {col}")
+            except sqlite3.OperationalError:
+                pass
         self.core = laboratorio.Core()
         self.core.players = {n: [w, s, t] for n, w, s, t in self.db.execute("SELECT name,w,s,t FROM players")}
         if not self.core.players and SEED.exists():
@@ -144,14 +149,17 @@ class LabLive:
         v = self._kv("chat")
         return str(int(v) ^ self._mask()) if v and self.token else None
 
-    def _send(self, text: str) -> bool:
+    def _send_id(self, text: str):
         chat = self.chat()
         if not (self.token and chat):
-            return False
+            return None
         try:
-            return self._send_fn(text, chat) is not None
+            return self._send_fn(text, chat)
         except Exception:  # noqa: BLE001 - a Telegram hiccup must not stop the collector
-            return False
+            return None
+
+    def _send(self, text: str) -> bool:
+        return self._send_id(text) is not None
 
     def _send_legacy(self, text: str) -> bool:
         return self._send(text) if self.legacy_send else False
@@ -391,8 +399,11 @@ class LabLive:
             p1 = prior[0]["prob"] if prior else None
             fancy = self.tool_message(s, al, p, nth, mult, len(done), sets, t, rule=rule, psel=psel, p1=p1)
             plain = self.tool_message(s, al, p, nth, mult, len(done), sets, t, rule=rule, psel=psel, p1=p1, fancy=False)
-            if self._send(fancy) or self._send(plain):          # si el cliente no admite el bloque plegable, sale la versión simple
-                self.db.execute("UPDATE hbets SET sent=1 WHERE game_id=? AND rule=?", (gid, rule))
+            mid = self._send_id(fancy)
+            if mid is None:                                      # si el cliente no admite el bloque plegable, sale la versión simple
+                mid = self._send_id(plain)
+            if mid is not None:
+                self.db.execute("UPDATE hbets SET sent=1, mid=? WHERE game_id=? AND rule=?", (int(mid), gid, rule))
                 self.db.commit()
 
     # -- saldo y stake en dinero (el saldo se guarda ofuscado: el archivo del laboratorio es público) ----------
@@ -439,6 +450,7 @@ class LabLive:
         if nth == 2:
             det.append("2ª alerta del partido" + (f" (la 1ª tenía {p1 * 100:.0f} %, el puntaje no bajó)" if p1 else ""))
         det.append(f"hora Cuba {_cuba(t)}")
+        det.append("responde a este mensaje con la cuota que te pagaron para medir tu ROI real")
         head = f"{icon} <b>UNDER {al.line:g}</b> @ <b>{al.price:.2f}</b>" + ("  ·  refuerzo" if nth == 2 else "")
         body = (f"{head}\n{stake}\n\n<code>{html.escape(s.home)}</code>\n<code>{html.escape(s.away)}</code>\n"
                 f"{league}\n{when}\nCuota mínima {fl:.2f} · solo esta línea")
@@ -463,8 +475,20 @@ class LabLive:
         drop = " · ".join(f"{k} {v}" for k, v in m["dropped"].items()) or "ninguna"
         bal = self.balance()
         sal = f"\nSaldo <b>{bal:,.2f}</b>" if bal is not None else ""
+        real = self.real_price_line()
         return (f"<b>RESUMEN · {title}</b>\nAlertas {m['alerts']} · liquidadas {m['settled']} · acierto {hit}\n"
-                f"Resultado <b>{m['units']:+.2f} u</b> · ROI {roi}{sal}\n<i>Descartadas: {drop}</i>")
+                f"Resultado <b>{m['units']:+.2f} u</b> · ROI {roi}{sal}{real}\n<i>Descartadas: {drop}</i>")
+
+    def real_price_line(self) -> str:
+        rows = self.db.execute("SELECT mult,price,taken,result FROM hbets WHERE status='ok' AND taken IS NOT NULL AND result IN ('W','L')").fetchall()
+        if not rows:
+            return ""
+        st = sum(r[0] for r in rows)
+        alert = sum(r[0] * (r[1] - 1) if r[3] == "W" else -r[0] for r in rows)
+        real = sum(r[0] * (r[2] - 1) if r[3] == "W" else -r[0] for r in rows)
+        slip = sum(r[2] - r[1] for r in rows) / len(rows)
+        return (f"\nTu cuota real ({len(rows)} apuestas): ROI {100 * real / st:+.1f} % (con la cuota de la alerta {100 * alert / st:+.1f} %) · "
+                f"diferencia media {slip:+.2f}")
 
     def tool_tiers(self) -> str:
         rows = self.db.execute("SELECT prob,result,pnl FROM hbets WHERE status='ok' AND result IN ('W','L')").fetchall()
@@ -626,6 +650,21 @@ class LabLive:
                 lg = self.tool_laguna()
                 if lg:
                     self._send(lg)
+            elif (msg.get("reply_to_message") or {}).get("message_id") and chat == self.chat() and not text.startswith("/"):
+                try:
+                    val = float(text.replace(",", ".").replace("cuota", "").replace("@", "").strip())
+                    if not 1.01 <= val <= 10:
+                        raise ValueError
+                except ValueError:
+                    self._send("Responde a la alerta solo con la cuota que te pagaron, por ejemplo: <code>2.06</code>")
+                    continue
+                row = self.db.execute("SELECT id,price FROM hbets WHERE mid=?", (int(msg["reply_to_message"]["message_id"]),)).fetchone()
+                if row is None:
+                    self._send("No encuentro esa alerta. Responde directamente a un mensaje de alerta.")
+                else:
+                    self.db.execute("UPDATE hbets SET taken=? WHERE id=?", (val, row[0]))
+                    self.db.commit()
+                    self._send(f"Anotado: te pagaron <b>{val:.2f}</b> (la alerta decía {row[1]:.2f}, diferencia {val - row[1]:+.2f}).")
             elif text.startswith("/saldo") and chat == self.chat():
                 arg = text.split(maxsplit=1)[1].replace(",", ".").strip() if len(text.split(maxsplit=1)) > 1 else ""
                 try:
