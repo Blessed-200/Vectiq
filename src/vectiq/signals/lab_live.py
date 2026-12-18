@@ -387,27 +387,63 @@ class LabLive:
             (gid, t, rule, f"{s.home} vs {s.away}", s.league, len(done), sets, inplay, "under", al.line, al.price, p, psel,
              nth, mult if ok else 1.0, why))
         self.db.commit()
-        if ok and self._send(self.tool_message(s, al, p, nth, mult, len(done), sets, t)):
-            self.db.execute("UPDATE hbets SET sent=1 WHERE game_id=? AND rule=?", (gid, rule))
-            self.db.commit()
+        if ok:
+            p1 = prior[0]["prob"] if prior else None
+            fancy = self.tool_message(s, al, p, nth, mult, len(done), sets, t, rule=rule, psel=psel, p1=p1)
+            plain = self.tool_message(s, al, p, nth, mult, len(done), sets, t, rule=rule, psel=psel, p1=p1, fancy=False)
+            if self._send(fancy) or self._send(plain):          # si el cliente no admite el bloque plegable, sale la versión simple
+                self.db.execute("UPDATE hbets SET sent=1 WHERE game_id=? AND rule=?", (gid, rule))
+                self.db.commit()
 
-    def tool_message(self, s: MatchState, al, p: float | None, nth: int, mult: float, k: int, sets: str, t: int) -> str:
-        when = "antes de empezar" if k == 0 else f"tras {k} set(s): {sets.replace(';', ' · ')} · en el descanso"
+    # -- saldo y stake en dinero (el saldo se guarda ofuscado: el archivo del laboratorio es público) ----------
+    def set_balance(self, amount: float, now_ms: int) -> None:
+        self._kv("bal0", str(int(round(amount * 100)) ^ self._mask()))
+        self._kv("bal_t0", str(int(now_ms)))
+
+    def unit_pct(self) -> float:
+        v = self._kv("unit_pct")
+        return float(v) if v else 1.0
+
+    def balance(self) -> float | None:
+        v = self._kv("bal0")
+        if not v:
+            return None
+        b = (int(v) ^ self._mask()) / 100.0
+        t0 = int(self._kv("bal_t0") or 0)
+        pct = self.unit_pct() / 100.0
+        for mult, price, res in self.db.execute(
+                "SELECT mult,price,result FROM hbets WHERE status='ok' AND ts_ms>=? AND result IN ('W','L') ORDER BY ts_ms", (t0,)):
+            stake = mult * pct * b                      # cada apuesta se dimensiona sobre el saldo de ese momento
+            b += stake * (price - 1) if res == "W" else -stake
+        return b
+
+    def tool_message(self, s: MatchState, al, p: float | None, nth: int, mult: float, k: int, sets: str, t: int, *,
+                     rule: str = "", psel: float | None = None, p1: float | None = None, fancy: bool = True) -> str:
+        """Tarjeta limpia: arriba solo la apuesta; el detalle técnico (nivel, probabilidades, regla) va plegado abajo."""
         if p is not None:
             name, icon, _ = herramienta.tier_of(p)
-            head = f"{icon} <b>NIVEL {name}</b> · apuesta x{mult:g}\n"
-            est = f"Acierto estimado {p * 100:.0f} %"
             fl = herramienta.floor_price(p)
         else:
-            head = f"⚪ <b>SIN PUNTAJE</b> · apuesta x{mult:g}\n"
-            est = "Acierto estimado: sin puntaje (se conserva por la regla de la estrategia)"
-            fl = round(al.price * 0.96, 2)
-        extra = ("➕ <b>2ª alerta de este partido</b>: el puntaje no bajó. Suma a la anterior (misma idea, más dinero); máximo 2.\n"
-                 if nth == 2 else "")
-        return (head + extra + f"<b>MENOS DE {al.line:g} puntos @ {al.price:.2f}</b>\n"
-                f"<code>{html.escape(s.home)}</code> vs <code>{html.escape(s.away)}</code>\n{html.escape(s.league or '')} · {when}\n"
-                f"{est} · no tomar por debajo de {fl:.2f} ni con otra línea\n"
-                f"Hora Cuba {_cuba(t)}")
+            name, icon, fl = "—", "⚪", round(al.price * 0.96, 2)
+        bal = self.balance()
+        stake = (f"Apuesta <b>{mult * self.unit_pct() / 100 * bal:,.2f}</b>  ({mult:g} u)" if bal is not None
+                 else f"Apuesta <b>{mult:g} u</b>")
+        done = [x for x in sets.split(";") if x]
+        when = ("Antes de empezar" if k == 0 else f"Tras {k} set{'s' if k > 1 else ''} ({', '.join(done)})")
+        league = html.escape((s.league or "").replace(". ", " · "))
+        rtxt = {"st0": "prepartido", "st3": "tras el 1er set", "st5": "tras el 2º set"}.get(rule, rule)
+        det = [f"Nivel {name}" + (f" · probabilidad {p * 100:.0f} %" if p is not None else " · sin puntaje")]
+        if psel is not None:
+            det.append(f"SELECTA {psel * 100:.0f} %")
+        det.append(f"señal {rule.upper()} ({rtxt})")
+        if nth == 2:
+            det.append("2ª alerta del partido" + (f" (la 1ª tenía {p1 * 100:.0f} %, el puntaje no bajó)" if p1 else ""))
+        det.append(f"hora Cuba {_cuba(t)}")
+        head = f"{icon} <b>UNDER {al.line:g}</b> @ <b>{al.price:.2f}</b>" + ("  ·  refuerzo" if nth == 2 else "")
+        body = (f"{head}\n{stake}\n\n<code>{html.escape(s.home)}</code>\n<code>{html.escape(s.away)}</code>\n"
+                f"{league}\n{when}\nCuota mínima {fl:.2f} · solo esta línea")
+        tail = html.escape(" · ".join(det))
+        return body + (f"\n\n<blockquote expandable>{tail}</blockquote>" if fancy else f"\n\n<i>{tail}</i>")
 
     def tool_summary(self, since_ms: int = 0, until_ms: int = 2**62) -> dict:
         rows = self.db.execute("SELECT result,pnl,mult,status FROM hbets WHERE ts_ms>=? AND ts_ms<?", (since_ms, until_ms)).fetchall()
@@ -424,23 +460,24 @@ class LabLive:
     def tool_report(self, title: str, m: dict) -> str:
         hit = f"{100 * m['won'] / m['settled']:.0f} %" if m["settled"] else "-"
         roi = f"{100 * m['units'] / m['staked']:+.1f} %" if m["staked"] else "-"
-        drop = ", ".join(f"{k} {v}" for k, v in m["dropped"].items()) or "ninguna"
-        return (f"<b>HERRAMIENTA · {title}</b>\nAlertas {m['alerts']} · liquidadas {m['settled']} · ganadas {m['won']} · "
-                f"perdidas {m['lost']} · acierto {hit}\nApostado {m['staked']:.1f} u · resultado {m['units']:+.2f} u · ROI {roi}\n"
-                f"Descartadas por el filtro: {drop}")
+        drop = " · ".join(f"{k} {v}" for k, v in m["dropped"].items()) or "ninguna"
+        bal = self.balance()
+        sal = f"\nSaldo <b>{bal:,.2f}</b>" if bal is not None else ""
+        return (f"<b>RESUMEN · {title}</b>\nAlertas {m['alerts']} · liquidadas {m['settled']} · acierto {hit}\n"
+                f"Resultado <b>{m['units']:+.2f} u</b> · ROI {roi}{sal}\n<i>Descartadas: {drop}</i>")
 
     def tool_tiers(self) -> str:
-        rows = self.db.execute("SELECT prob,result,pnl,mult FROM hbets WHERE status='ok' AND result IN ('W','L')").fetchall()
-        out = []
+        rows = self.db.execute("SELECT prob,result,pnl FROM hbets WHERE status='ok' AND result IN ('W','L')").fetchall()
+        out = ["Nivel  Alert  Acierto  Unidades"]
         for lo, name, icon, _ in herramienta.TIERS:
             hi = next((t[0] for t in reversed(herramienta.TIERS) if t[0] > lo), 9.0)
             x = [r for r in rows if r[0] is not None and lo <= r[0] < hi]
             if x:
-                out.append(f"{icon} {name}: {len(x)} · acierto {100 * sum(r[1] == 'W' for r in x) / len(x):.0f} % · {sum(r[2] for r in x):+.1f} u")
+                out.append(f"{name:<5}  {len(x):>5}  {100 * sum(r[1] == 'W' for r in x) / len(x):>6.0f}%  {sum(r[2] for r in x):>+8.1f}")
         n = [r for r in rows if r[0] is None]
         if n:
-            out.append(f"⚪ sin puntaje: {len(n)} · acierto {100 * sum(r[1] == 'W' for r in n) / len(n):.0f} % · {sum(r[2] for r in n):+.1f} u")
-        return "<b>Por nivel</b> (A+ ≥60 %, A 58–60, B 54–58, C <54)\n" + "\n".join(out) if out else ""
+            out.append(f"{'s/p':<5}  {len(n):>5}  {100 * sum(r[1] == 'W' for r in n) / len(n):>6.0f}%  {sum(r[2] for r in n):>+8.1f}")
+        return "<b>Por nivel</b>\n<pre>" + "\n".join(out) + "</pre>" if len(out) > 1 else ""
 
     def tool_laguna(self) -> str:
         rows = self.db.execute("SELECT ts_ms,pnl FROM hbets WHERE status='ok' AND result IN ('W','L') ORDER BY ts_ms").fetchall()
@@ -589,6 +626,29 @@ class LabLive:
                 lg = self.tool_laguna()
                 if lg:
                     self._send(lg)
+            elif text.startswith("/saldo") and chat == self.chat():
+                arg = text.split(maxsplit=1)[1].replace(",", ".").strip() if len(text.split(maxsplit=1)) > 1 else ""
+                try:
+                    if arg:
+                        self.set_balance(float(arg), int(time.time() * 1000))
+                except ValueError:
+                    self._send("Escribe el saldo como número, por ejemplo: <code>/saldo 500</code>")
+                    continue
+                bal = self.balance()
+                if bal is None:
+                    self._send("Aún no has puesto tu saldo. Escribe <code>/saldo 500</code> (o tu cantidad).")
+                else:
+                    self._send(f"Saldo <b>{bal:,.2f}</b> · 1 unidad = {self.unit_pct():g} % = <b>{bal * self.unit_pct() / 100:,.2f}</b>\n"
+                               "Cambia la unidad con <code>/unidad 1</code> (porcentaje del saldo por cada x1).")
+            elif text.startswith("/unidad") and chat == self.chat():
+                try:
+                    v = float(text.split(maxsplit=1)[1].replace(",", ".").strip())
+                    if not 0.05 <= v <= 10:
+                        raise ValueError
+                    self._kv("unit_pct", str(v))
+                    self._send(f"Unidad fijada en {v:g} % del saldo.")
+                except (ValueError, IndexError):
+                    self._send("Escribe un porcentaje entre 0,05 y 10, por ejemplo: <code>/unidad 1</code>")
             elif text.startswith("/observacion") and chat == self.chat():
                 self._send(self.report("azul (papel), desde el inicio", self.summary()))
                 self._send(self.report("PRUEBA JUGADOR (papel)", self.summary(table="jbets")))

@@ -170,12 +170,12 @@ def test_tool_candidate_is_scored_alerted_and_settled(tmp_path):
     assert not lab.pending
     row = lab.db.execute("SELECT rule,status,prob,mult,sent FROM hbets").fetchone()
     assert row[0] == "st0" and row[1] == "ok" and row[2] is not None and row[4] == 1
-    assert len(sent) == 1 and "MENOS DE 104.5" in sent[0] and "<code>Ana A</code>" in sent[0]   # nombres copiables
+    assert len(sent) == 1 and "UNDER 104.5" in sent[0] and "<code>Ana A</code>" in sent[0] and "<blockquote expandable>" in sent[0]   # nombres copiables
     lab.final(1, 70)
     result, pnl, mult = lab.db.execute("SELECT result,pnl,mult FROM hbets").fetchone()
     assert result == "W" and math.isclose(pnl, mult * 1.18)
     m = lab.tool_summary()
-    assert m["alerts"] == 1 and m["won"] == 1 and "HERRAMIENTA" in lab.tool_report("x", m)
+    assert m["alerts"] == 1 and m["won"] == 1 and "RESUMEN" in lab.tool_report("x", m)
 
 
 def test_tool_drops_inplay_and_does_not_touch_the_model_state(tmp_path):
@@ -214,3 +214,38 @@ def test_legacy_tests_stay_silent_by_default(tmp_path):
                   updates=lambda o: [])
     assert lab.observe(state()) is not None                                           # la azul sigue registrando en papel
     assert sent == [] and lab.db.execute("SELECT COUNT(*) FROM bets").fetchone()[0] == 1
+
+
+def test_card_is_clean_and_balance_sizes_the_stake(tmp_path):
+    sent = []
+    updates = [{"update_id": 1, "message": {"text": "/start", "chat": {"id": 42, "type": "private"}}},
+               {"update_id": 2, "message": {"text": "/saldo 1000", "chat": {"id": 42, "type": "private"}}},
+               {"update_id": 3, "message": {"text": "/unidad 2", "chat": {"id": 42, "type": "private"}}}]
+    lab = LabLive(tmp_path / "lab.sqlite", token="T", chat_id=None, model=flat_model(9.0),
+                  send=lambda txt, chat: sent.append(txt) or 1, updates=lambda o: updates)
+    lab.tick(1_800_000_000.0)
+    assert lab.balance() == 1000.0 and lab.unit_pct() == 2.0
+    assert lab._kv("bal0") != "100000"                                  # el saldo no queda legible en el archivo público
+    s0 = state()
+    lab.st_bet("st0", s0, SimpleNamespace(line=104.5, price=2.18, inplay=(0, 0)))
+    lab.observe(s0)
+    card = sent[-1]
+    top, _, detail = card.partition("<blockquote expandable>")
+    assert "Apuesta <b>" in top and "(" in top and "UNDER 104.5" in top and "Nivel" not in top and "ST0" not in top
+    assert "Nivel" in detail and "ST0" in detail                         # lo técnico va plegado abajo
+    mult = lab.db.execute("SELECT mult FROM hbets").fetchone()[0]
+    assert f"{mult * 0.02 * 1000:,.2f}" in top                           # stake = x × 2 % del saldo
+    lab.final(1, 70)                                                      # gana: el saldo sube
+    assert lab.balance() > 1000.0
+
+
+def test_plain_fallback_when_the_collapsible_block_is_rejected(tmp_path):
+    sent = []
+    def snd(txt, chat):
+        sent.append(txt)
+        return None if "<blockquote" in txt else 1
+    lab = LabLive(tmp_path / "lab.sqlite", token="T", chat_id="1", model=flat_model(9.0), send=snd, updates=lambda o: [])
+    s0 = state()
+    lab.st_bet("st0", s0, SimpleNamespace(line=104.5, price=2.18, inplay=(0, 0)))
+    lab.observe(s0)
+    assert "<blockquote" in sent[0] and "<i>" in sent[-1] and lab.db.execute("SELECT sent FROM hbets").fetchone()[0] == 1
