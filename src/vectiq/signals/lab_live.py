@@ -402,7 +402,7 @@ class LabLive:
 
     def unit_pct(self) -> float:
         v = self._kv("unit_pct")
-        return float(v) if v else 1.0
+        return float(v) if v else 0.3           # por defecto 0,3 % del saldo por cada x1 (ver lab/MEMORIA §29)
 
     def balance(self) -> float | None:
         v = self._kv("bal0")
