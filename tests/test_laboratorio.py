@@ -130,7 +130,7 @@ def test_niveles_de_la_azul():
     assert tier_of(0.65)[0] == "A+" and tier_of(0.60)[0] == "A+"
     assert tier_of(0.59)[0] == "A" and tier_of(0.58)[0] == "A"
     assert tier_of(0.55)[0] == "B" and tier_of(0.54)[0] == "B"
-    assert tier_of(0.50)[0] == "C" and tier_of(0.50)[2] == 0.5
+    assert tier_of(0.50)[0] == "C" and tier_of(0.50)[2] == 0.75
 
 
 # ---------------------------------------------------------------- herramienta única
@@ -143,15 +143,15 @@ def test_decide_rules():
     assert d("st5", 2, 0.60, [])[:2] == (False, "fuera: set ya iniciado")           # set iniciado: no ejecutable
     assert d("st0", 0, 0.40, [])[:2] == (False, "fuera: puntaje bajo")
     assert d("st0", 0, None, []) == (True, "ok", 1, 1.0)                              # sin puntaje se conserva
-    assert d("st0", 0, 0.62, []) == (True, "ok", 1, 2.0)                              # escalera A+
+    assert d("st0", 0, 0.62, []) == (True, "ok", 1, 1.5)                              # escalera suave A+
     first = [dict(rule="st0", prob=0.56, mult=1.0)]
-    assert d("st3", 0, 0.58, first) == (True, "ok", 2, 1.5)                           # 2ª: puntaje no baja
+    assert d("st3", 0, 0.58, first) == (True, "ok", 2, 1.25)                           # 2ª: puntaje no baja
     assert d("st3", 0, 0.55, first)[:2] == (False, "fuera: el puntaje bajó")
     assert d("st0", 0, 0.60, first)[:2] == (False, "fuera: misma regla")
-    two = first + [dict(rule="st3", prob=0.58, mult=1.5)]
+    two = first + [dict(rule="st3", prob=0.58, mult=1.25)]
     assert d("st5", 0, 0.70, two)[:2] == (False, "fuera: tope 2 por partido")
-    big = [dict(rule="st0", prob=0.61, mult=2.0)]
-    assert d("st3", 0, 0.70, big)[3] == 1.0                                           # tope 3 u por partido
+    big = [dict(rule="st0", prob=0.61, mult=2.5)]
+    assert d("st3", 0, 0.70, big)[3] == 0.5                                           # tope 3 u por partido
 
 
 def tool_lab(tmp_path, sent):

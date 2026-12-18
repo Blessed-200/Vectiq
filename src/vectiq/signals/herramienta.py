@@ -10,7 +10,7 @@ para el usuario:
    (cuantil 30 de las apuestas de la operación) se descarta. Sin puntaje (partido sin referencia) se conserva.
 4. Tope de 2 apuestas por partido: la 1ª siempre (si pasa el juez); la 2ª solo si viene de otra regla y su puntaje NO
    baja respecto a la 1ª. (La 2ª repite el resultado de la 1ª el 92 % de las veces: es más dinero sobre el mismo evento.)
-5. Stake: escalera por puntaje (x2 / x1,5 / x1 / x0,5), tope de 3 unidades por partido entre las dos alertas.
+5. Stake: escalera suave por puntaje (x1,5 / x1,25 / x1 / x0,75), tope de 3 unidades por partido entre las dos alertas.
 
 Probado y rechazado: frenos por caída y parada diaria (bajan el Sharpe sin acortar las lagunas), Kelly (no mejora la escalera).
 """
@@ -21,7 +21,9 @@ MAX_PER_MATCH = 2
 CAP_MATCH = 3.0        # unidades máximas entre todas las alertas de un partido
 FLOOR_EV = 0.08        # "no tomar por debajo de": cuota mínima para conservar un EV del +8 % (≈ línea base del Under)
 
-TIERS = ((0.60, "A+", "🟢", 2.0), (0.58, "A", "🟡", 1.5), (0.54, "B", "⚪", 1.0), (0.0, "C", "🔻", 0.5))
+# escalera SUAVE (18/12): x1,5 / x1,25 / x1 / x0,75. La completa (x2/x1,5/x1/x0,5) da +8 % de unidades pero 21 % más de caída y depende más
+# de que el puntaje no se desvíe; la suave conserva el Sharpe (1,69 vs 1,70) con la caída del plano. Ver lab/MEMORIA §30.
+TIERS = ((0.60, "A+", "🟢", 1.5), (0.58, "A", "🟡", 1.25), (0.54, "B", "⚪", 1.0), (0.0, "C", "🔻", 0.75))
 
 
 def tier_of(p: float) -> tuple[str, str, float]:
