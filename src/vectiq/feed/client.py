@@ -15,6 +15,7 @@ import requests
 
 LIST_PATH = "/service-api/LiveFeed/Get1x2_VZip"
 GAME_PATH = "/service-api/LiveFeed/GetGameZip"
+LINE_GAME_PATH = "/service-api/LineFeed/GetGameZip"   # full ladder of a PRE-MATCH game (LiveFeed returns nothing for matches not yet live)
 from vectiq.feed.results import RESULT_PATH  # noqa: E402
 LINE_PATH = "/service-api/LineFeed/Get1x2_VZip"   # pre-match board (unverified path: see `probe --line`)
 
@@ -124,8 +125,8 @@ class BetwinnerClient:
         """Pre-match board: matches (and their ladders) hours before kick-off, unlike the live list."""
         return self._get(LINE_PATH, {"sports": sport, "count": count, "lng": lng, "mode": 4})
 
-    def game(self, game_id: int, lng: str = "es") -> Response:
-        return self._get(GAME_PATH, {
+    def game(self, game_id: int, lng: str = "es", line: bool = False) -> Response:
+        return self._get(LINE_GAME_PATH if line else GAME_PATH, {
             "id": game_id, "lng": lng, "isSubGames": "true", "GroupEvents": "true",
             "countevents": 250, "grMode": 2,
         })

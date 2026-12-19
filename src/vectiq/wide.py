@@ -330,10 +330,14 @@ class WideCapture:
         for start, gid, off, inside in sorted(due)[: self.max_sched]:
             self._sched_done.setdefault(gid, set()).update(inside)
             sp = self.board[gid][1]
-            r = self.c.game(gid)
             st = self.stat[sp]
             st["game_calls"] += 1
+            r = self.c.game(gid, line=True)                        # pre-match ladder lives in LineFeed
+            if not (r.ok and r.payload and r.payload.get("Value")):
+                st["sched_line_empty"] = st.get("sched_line_empty", 0) + 1
+                r = self.c.game(gid)                               # fallback: LiveFeed (matches about to start)
             if r.ok and r.payload and r.payload.get("Value"):
+                st["sched_ok"] = st.get("sched_ok", 0) + 1
                 v = r.payload["Value"]
                 v["_sp"] = sp
                 v["_off"] = off
@@ -394,6 +398,7 @@ class WideCapture:
                 "sport_id": sp, "sport": self.sports.get(sp, "?"), "calls": st["calls"], "fail": st["fail"],
                 "kb": round(st["bytes"] / 1024), "distinct_games": len(st["games"]), "live_games": len(st["live_games"]),
                 "leagues": len(st["leagues"]), "game_calls": st["game_calls"], "line_games": len(st["line_games"]),
+                "sched_ok": st.get("sched_ok", 0), "sched_line_empty": st.get("sched_line_empty", 0),
                 **{f"games_with_G{g}": len(st["with_groups"][g]) for g in LADDER_GROUPS},
             })
         return {"line_mix": self.line_mix, "http": dict(self.c.stats), "tape_written": self.tape.written, "tape_skipped": self.tape.skipped,

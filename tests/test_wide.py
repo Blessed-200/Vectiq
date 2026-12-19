@@ -27,7 +27,7 @@ class FakeClient:
         self.calls.append(("line", sport))
         return self._r({"Success": True, "Value": [{"I": 21, "SC": {}, "E": []}] if sport == 3 else []})
 
-    def game(self, gid, lng="es"):
+    def game(self, gid, lng="es", line=False):
         self.calls.append(("game", gid))
         return self._r({"Success": True, "Value": {"I": gid, "GE": [{"G": 17, "E": [[{"T": 9}]]}], "SC": {}}})
 
@@ -172,7 +172,7 @@ class ParTT(FakeClient):
             return self._r({"Success": True, "Value": [{"I": 41, "LE": "Masters. Russia", "S": 1_700_000_300, "SC": {}, "E": []}]})
         return self._r({"Success": True, "Value": []})
 
-    def game(self, gid, lng="es"):
+    def game(self, gid, lng="es", line=False):
         self.calls.append(("game", gid))
         return self._r({"Success": True, "Value": _par_game(gid)})
 
