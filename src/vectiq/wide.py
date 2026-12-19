@@ -93,6 +93,13 @@ def par_ok(sport: int, league: str) -> bool:
     return False
 
 
+# REAL mode (18/12): human sports with real calendars. Not a virtual-game capture: for each upcoming match the FULL ladder
+# (winner, handicap, totals, alternative lines) is fetched at several fixed distances to kick-off, so the opening price, the
+# mid price and the closing price of the same market can be compared (price movement, internal consistency, ShootingBets-style value).
+REAL_SPORTS: dict[int, str] = {1: "Football", 2: "Ice Hockey", 3: "Basketball", 4: "Tennis", 6: "Volleyball", 8: "Handball",
+                               7: "Rugby", 29: "Beach Volleyball", 67: "Floorball", 66: "Cricket"}
+REAL_OFFSETS_MIN: tuple[float, ...] = (12.0, 120.0, 480.0)
+
 LADDER_GROUPS = (17, 2, 15, 62)   # totals, handicap, individual totals (same codes as in the TT tape)
 
 
@@ -110,6 +117,7 @@ class WideCapture:
                  absent_polls: int = 3, rotate_every_s: float = 1200.0, results_budget: int = 4, line_count: int = 1500,
                  on_chunk: Callable[[Path], None] | None = None, prematch_s: float = 0.0, max_prematch: int = 40,
                  on_par: Callable[[int, dict[str, Any], int, list[dict[str, Any]], float], None] | None = None,
+                 pre_offsets: tuple[float, ...] = (), max_sched: int = 30,
                  clock: Callable[[], float] = time.time) -> None:
         self.c = client
         self.sports = {k: v for k, v in dict(sports or SPORT_IDS).items() if sports is not None or k not in EXCLUDED}
@@ -130,6 +138,10 @@ class WideCapture:
         self.game_budget, self.rediscover_s, self.line_every_s = game_budget, rediscover_s, line_every_s
         self.prematch_s, self.max_prematch, self.on_par = prematch_s, max_prematch, on_par
         self._par_done: set[int] = set()
+        self.pre_offsets = tuple(sorted(pre_offsets))              # minutes before kick-off at which each upcoming match's full ladder is fetched
+        self.max_sched = max_sched
+        self.board: dict[int, tuple[float, int]] = {}              # game_id -> (kick-off unix s, sport) from the pre-match board
+        self._sched_done: dict[int, set[float]] = {}
         self.now = clock
         self.active: set[int] = set()
         self._disc_at = -1e18
@@ -166,6 +178,8 @@ class WideCapture:
             it["_sp"] = sport
             self.tape.append("line" if line else "item", gid, it, r.fetched_ms)
             if line:
+                if self.pre_offsets and isinstance(it.get("S"), (int, float)):
+                    self.board[gid] = (float(it["S"]), sport)
                 st["line_games"].add(gid)
                 mix = self.line_mix.setdefault(sport, {"main": 0, "sub": 0})
                 mix["sub" if it.get("TN") else "main"] += 1
@@ -269,6 +283,8 @@ class WideCapture:
             n += len(self._list(sp))
         self._sweep()
         self._results()
+        if self.pre_offsets:
+            self._sched_fetch()
         if self.prematch_s > 0:
             self._par_fetch()
             return n
@@ -291,6 +307,37 @@ class WideCapture:
                 for g in {ge.get("G") for ge in v.get("GE") or []} & set(LADDER_GROUPS):
                     st["with_groups"][g].add(gid)
         return n
+
+    def _sched_fetch(self) -> None:
+        """REAL mode: fetch the full ladder of each upcoming match once per distance-to-kick-off in `pre_offsets` (soonest kick-offs first).
+
+        A match first seen late (already inside a window) takes only the smallest window it is in; the larger ones are marked done."""
+        now_s = (self._ms / 1000.0) if self._ms else self.now()
+        due = []
+        for gid, (start, sp) in list(self.board.items()):
+            dt = (start - now_s) / 60.0
+            if dt < -180:
+                self.board.pop(gid, None); self._sched_done.pop(gid, None)
+                continue
+            if dt <= 0:
+                continue
+            inside = [o for o in self.pre_offsets if dt <= o]
+            if not inside:
+                continue
+            if min(inside) in self._sched_done.get(gid, ()):
+                continue
+            due.append((start, gid, min(inside), inside))
+        for start, gid, off, inside in sorted(due)[: self.max_sched]:
+            self._sched_done.setdefault(gid, set()).update(inside)
+            sp = self.board[gid][1]
+            r = self.c.game(gid)
+            st = self.stat[sp]
+            st["game_calls"] += 1
+            if r.ok and r.payload and r.payload.get("Value"):
+                v = r.payload["Value"]
+                v["_sp"] = sp
+                v["_off"] = off
+                self.tape.append("game", gid, v, r.fetched_ms)
 
     def _par_fetch(self) -> None:
         """PAR mode: one GetGameZip per target match, as soon as it starts within `prematch_s` (earliest quotes the bettor could take)."""

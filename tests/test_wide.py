@@ -192,3 +192,43 @@ def test_par_evaluate_and_hook(tmp_path, monkeypatch):
                     on_par=lambda gid, game, sp, b, mins: got.append((gid, sp, len(b), round(mins))))
     w.step(); t[0] += 20; w.step(); t[0] += 20; w.step()
     assert got == [(41, 10, 2, 5)]                                                # alerted once, 5 min before the start
+
+
+class RealClient(FakeClient):
+    """Pre-match board with three matches: one in 5 h, one in 90 min, one that starts in 8 min; plus one already started."""
+    def live_list(self, sport=10, count=100, lng="es"):
+        self.calls.append(("live", sport))
+        return self._r({"Success": True, "Value": []})
+
+    def line_list(self, sport=10, count=400, lng="es"):
+        self.calls.append(("line", sport))
+        if sport != 1:
+            return self._r({"Success": True, "Value": []})
+        base = 1_700_000_000
+        return self._r({"Success": True, "Value": [
+            {"I": 51, "S": base + 300 * 60, "SC": {}, "E": []},
+            {"I": 52, "S": base + 90 * 60, "SC": {}, "E": []},
+            {"I": 53, "S": base + 8 * 60, "SC": {}, "E": []},
+            {"I": 54, "S": base - 30 * 60, "SC": {}, "E": []}]})
+
+
+def test_real_mode_fetches_full_ladder_once_per_distance_to_kickoff(tmp_path):
+    from vectiq.wide import REAL_OFFSETS_MIN
+    t = [1000.0]
+    w = WideCapture(RealClient(), tmp_path, sports={1: "Football"}, pre_offsets=REAL_OFFSETS_MIN, clock=lambda: t[0])
+    w.active = {1}; w._disc_at = t[0]
+    for _ in range(3):
+        w.step(); t[0] += 20
+    fetched = sorted(c[1] for c in w.c.calls if c[0] == "game")
+    # 51 (5 h): window 480 only; 52 (90 min): window 120 only (the 480 one is marked done); 53 (8 min): window 12 only; 54 already started: nothing
+    assert fetched == [51, 52, 53]
+    w.tape.flush()
+    recs = [r for r in iter_tape(tmp_path) if r["k"] == "game"]
+    assert {r["id"]: r["d"]["_off"] for r in recs} == {51: 480.0, 52: 120.0, 53: 12.0}
+    # time passes: 51 enters the 120 window, then the 12 window; 52 enters the 12 window -> each fetched again exactly once per window
+    w.c.calls.clear()
+    w.c.stats = {"calls": 0, "ok": 0, "fail": 0, "bytes": 0}
+    w._ms = int((1_700_000_000 + 190 * 60) * 1000)       # 51 now has 110 min left (inside its 120 window); 52 and 53 already started
+    w._sched_fetch()
+    again = sorted(c[1] for c in w.c.calls if c[0] == "game")
+    assert again == [51]                                   # 51 now inside its 120-min window

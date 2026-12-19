@@ -6,8 +6,7 @@ name: wide
 #  * the capture length is what is left of the job timeout minus 5 min (a slow setup can no longer get the step cancelled);
 #  * every ~20 min the finished chunk is uploaded to the `wide` release (artifacts are not readable from the analysis side).
 on:
-  schedule:
-    - cron: "*/15 * * * *"
+  # 18/12: captura de virtuales APAGADA (sin ventaja en 1.500 pruebas; ahorra minutos de Actions). Se puede lanzar a mano.
   workflow_dispatch:
     inputs:
       chained:

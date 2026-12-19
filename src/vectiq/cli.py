@@ -113,8 +113,12 @@ def cmd_wide(args: argparse.Namespace) -> int:
     from vectiq.wide import WideCapture
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     from functools import partial
-    from vectiq.wide import PAR_SPORTS
-    if args.par:
+    from vectiq.wide import PAR_SPORTS, REAL_OFFSETS_MIN, REAL_SPORTS
+    if args.real:
+        hook = partial(_publish_wide_chunk, release="real", prefix="real") if args.publish else None
+        w = WideCapture(_client(args), Path(args.out), sports=REAL_SPORTS, game_budget=args.game_budget, on_chunk=hook,
+                        pre_offsets=REAL_OFFSETS_MIN, max_sched=args.max_sched, results_budget=8)
+    elif args.par:
         on_par = _par_notifier(args) if args.alert_minutes > 0 else None
         hook = partial(_publish_wide_chunk, release="par", prefix="par") if args.publish else None
         w = WideCapture(_client(args), Path(args.out), sports=PAR_SPORTS, game_budget=args.game_budget, on_chunk=hook,
@@ -323,7 +327,7 @@ def main(argv: list[str] | None = None) -> int:
         sp.set_defaults(fn=fn)
     wd = sub.add_parser("wide"); wd.add_argument("--minutes", type=float, default=30); wd.add_argument("--interval", type=float, default=10.0)
     wd.add_argument("--out", default="data/wide"); wd.add_argument("--max-rps", type=float, default=4.0)
-    wd.add_argument("--game-budget", type=int, default=12); wd.add_argument("--publish", action="store_true"); wd.add_argument("--par", action="store_true"); wd.add_argument("--prematch-s", type=float, default=900.0); wd.add_argument("--alert-minutes", type=float, default=0.0); wd.set_defaults(fn=cmd_wide)
+    wd.add_argument("--game-budget", type=int, default=12); wd.add_argument("--publish", action="store_true"); wd.add_argument("--par", action="store_true"); wd.add_argument("--real", action="store_true"); wd.add_argument("--max-sched", type=int, default=30); wd.add_argument("--prematch-s", type=float, default=900.0); wd.add_argument("--alert-minutes", type=float, default=0.0); wd.set_defaults(fn=cmd_wide)
     rs = sub.add_parser("rescue"); rs.add_argument("--ids", default="tools/rescue_ids.txt"); rs.add_argument("--out", default="rescue.json")
     rs.add_argument("--max-rps", type=float, default=3.0); rs.set_defaults(fn=cmd_rescue)
     t = sub.add_parser("tables"); t.add_argument("--tape", default="data/tape"); t.add_argument("--out", default="data/tables"); t.set_defaults(fn=cmd_tables)
