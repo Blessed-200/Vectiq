@@ -171,6 +171,7 @@ def test_workflow_files_parse():
     wf = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/collector.yml").read_text())
     assert wf["jobs"]["collect"]["timeout-minutes"] == 355
     assert "actions" in wf["permissions"] and wf["concurrency"]["cancel-in-progress"] is False
+    assert wf["jobs"]["collect"]["env"]["NTFY_TOPIC"] == "${{ secrets.NTFY_TOPIC }}"
 
 
 def test_vanished_match_is_certain_loss_or_void(tmp_path):

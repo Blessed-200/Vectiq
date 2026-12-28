@@ -12,7 +12,7 @@ from vectiq.feed.client import BetwinnerClient, CircuitOpen
 from vectiq.feed.scheduler import DetailScheduler
 from vectiq.feed.results import day_window, parse_results
 from vectiq.feed.schema import MatchState, parse_feed, parse_game, parse_item
-from vectiq.notify import bankroll, telegram
+from vectiq.notify import bankroll, ntfy, telegram
 from vectiq.notify.session import PANEL_BUTTONS, PANEL_TEXT, Session
 from vectiq.signals import calibra as calibra_mod
 from vectiq.signals import candidate, conjunta, engine, masters, players, st0, st2, st3, st4, st5
@@ -44,7 +44,8 @@ class Collector:
                  notify_status: Callable[[str], bool] | None = None, status_every_s: float = 600.0,
                  shadow_state_dir: Path | None = None, masters_live: bool = False, calibra: calibra_mod.Calibra | None = None,
                  st4_ledger: PaperLedger | None = None, st5_ledger: PaperLedger | None = None, st0_ledger: PaperLedger | None = None,
-                 sombra=None, session: Session | None = None, pin=None, lab=None) -> None:
+                 sombra=None, session: Session | None = None, pin=None, lab=None,
+                 ntfy_notifier: ntfy.NtfyNotifier | None = None) -> None:
         self.lab = lab                           # owner-only test channel (signals/lab_live.py), own bot and ledger
         self.sombra = sombra                     # individual shadow of ten mined rules (signals/sombra.py): paper only, never alerts
         self.st0 = st0_ledger                    # ST0 prepartido: Under on the lowest rung just before the start
@@ -96,6 +97,7 @@ class Collector:
         self.ratings = players.Ratings() if os.environ.get("VECTIQ_PLAYER_TILT", "1") != "0" else None
         self.day = time.strftime("%Y-%m-%d", time.gmtime())
         self.notify = notify or telegram.send
+        self.ntfy = ntfy_notifier if ntfy_notifier is not None else ntfy.NtfyNotifier()
         self.sched = scheduler or DetailScheduler()
         self.anchor: dict[int, float | None] = {}
         self.last: dict[int, MatchState] = {}
@@ -117,6 +119,16 @@ class Collector:
     def _chan_alert(self, text: str, buttons=None, silent: bool = False) -> int | None:
         """Bet alert to the channel, only while the channel still carries alerts (VECTIQ_CHANNEL_ALERTS=on)."""
         return self.notify_alert(text, buttons, silent) if self.channel_alerts else None
+
+    def _ntfy_alert(self, event_id: str, alert_type: str, players_: str, line: float,
+                    odds: float | None, *, live: bool, side: str = "under") -> None:
+        """Queue a minimal public signal once, independently of Telegram's recipient fan-out."""
+        if alert_type not in {"ST0", "ST3", "ST5"} and not alert_type.startswith("STC"):
+            return
+        try:
+            self.ntfy.submit(event_id, alert_type, players_, line, odds, live=live, side=side)
+        except Exception:
+            log.warning("ntfy enqueue failed for %s", alert_type, exc_info=True)
 
     # -- owner panel (channel) -----------------------------------------------------
     def _bets(self) -> list[dict]:
@@ -551,6 +563,8 @@ class Collector:
                 note = "Ya hay apuesta PRE en este partido: tope 2 % entre las dos."
         frac, note = self._flat(frac, note, al.players, pct=self.stake_pct * bankroll.REL_ST3, gid=al.game_id)
         if talk and ok and frac >= self._send_floor():
+            self._ntfy_alert(f"st3:{al.game_id}:{al.ts_ms}:{al.line:g}", "ST3", al.players,
+                             al.line, al.price, live=True)
             mid = self._chan_alert(telegram.format_st3(al, self._bank(), frac, al.url, note=note),
                                     telegram.exec_buttons(al.game_id))
             self._fan("bet", al.game_id, al.ts_ms, al.players, self.stake_pct * bankroll.REL_ST3,
@@ -599,6 +613,8 @@ class Collector:
         frac = st3.stake_fraction(self.st0.drawdown(), ev)
         frac, note = self._flat(frac, "", al.players, pct=st0.STAKE_PCT, gid=al.game_id)
         if ok and frac >= self._send_floor():
+            self._ntfy_alert(f"st0:{al.game_id}:{al.ts_ms}:{al.line:g}", "ST0", al.players,
+                             al.line, al.price, live=False)
             mid = self._chan_alert(telegram.format_st0(al, self._bank(), frac, al.url, note=note), telegram.exec_buttons(al.game_id))
             self._fan("st0", al.game_id, al.ts_ms, al.players, st0.STAKE_PCT,
                       lambda b, f, n: telegram.format_st0(al, b, f, al.url, note=n))
@@ -641,6 +657,8 @@ class Collector:
         frac, note = st5.stake_for(self.st5.drawdown(), other, ev)
         frac, note = self._flat(frac, note, al.players, gid=al.game_id)
         if ok and frac >= self._send_floor():
+            self._ntfy_alert(f"st5:{al.game_id}:{al.ts_ms}:{al.line:g}", "ST5", al.players,
+                             al.line, al.price, live=True)
             mid = self._chan_alert(telegram.format_st5(al, self._bank(), frac, al.url, note=note),
                                     telegram.exec_buttons(al.game_id))
             self._fan("st5", al.game_id, al.ts_ms, al.players, self.stake_pct,
@@ -1025,6 +1043,11 @@ class Collector:
             kind = conjunta.kind_of(bet["id"])
             url = masters.match_url(s)
             al = dict(bet, c=g["c"], names=g["names"], min_price=round(bet["price"] - 0.05, 2))
+            self._ntfy_alert(
+                f"stc:{bet['game_id']}:{bet['ts_ms']}:{bet['line']:g}:{bet['side']}",
+                f"STC · {bet['rule']}", bet["players"], bet["line"], bet["price"],
+                live=bool(s.live), side=bet["side"],
+            )
             mid = self._chan_alert(telegram.format_stc(al, self._bank(), frac, url, note=note), telegram.exec_buttons(bet["game_id"]))
             self._fan(kind, bet["game_id"], bet["ts_ms"], "", pct, lambda b, f, n, al=al: telegram.format_stc(al, b, f, url, note=n), repeat=False)
             bankroll.record_quote(self.st3.db, bet["game_id"], kind, bet["ts_ms"], round(self._bank() * frac, 2))
@@ -1380,17 +1403,20 @@ class Collector:
 
     def run(self, duration_s: float, interval_s: float = 3.0, stop: Callable[[], bool] = lambda: False) -> None:
         end = time.time() + duration_s
-        while time.time() < end and not stop():
-            t0 = time.time()
-            try:
-                n = self.step()
-                if self.cycle % 100 == 0:
-                    log.info("cycle=%d matches=%d written=%d skipped=%d http=%s", self.cycle, n,
-                             self.tape.written, self.tape.skipped, self.client.stats)
-            except CircuitOpen as exc:
-                log.warning("%s", exc)
-                time.sleep(10)
-            except Exception:  # never let one bad payload stop 24/7 collection
-                log.exception("cycle failed")
-            time.sleep(max(0.0, interval_s - (time.time() - t0)))
-        self.tape.close()
+        try:
+            while time.time() < end and not stop():
+                t0 = time.time()
+                try:
+                    n = self.step()
+                    if self.cycle % 100 == 0:
+                        log.info("cycle=%d matches=%d written=%d skipped=%d http=%s", self.cycle, n,
+                                 self.tape.written, self.tape.skipped, self.client.stats)
+                except CircuitOpen as exc:
+                    log.warning("%s", exc)
+                    time.sleep(10)
+                except Exception:  # never let one bad payload stop 24/7 collection
+                    log.exception("cycle failed")
+                time.sleep(max(0.0, interval_s - (time.time() - t0)))
+        finally:
+            self.tape.close()
+            self.ntfy.close()
