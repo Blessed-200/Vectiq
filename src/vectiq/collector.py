@@ -123,7 +123,7 @@ class Collector:
     def _ntfy_alert(self, event_id: str, alert_type: str, players_: str, line: float,
                     odds: float | None, *, live: bool, side: str = "under") -> None:
         """Queue a minimal public signal once, independently of Telegram's recipient fan-out."""
-        if alert_type not in {"ST0", "ST3", "ST5"}:
+        if alert_type not in {"ST0", "ST3", "ST5"} and not alert_type.startswith("STC"):
             return
         try:
             self.ntfy.submit(event_id, alert_type, players_, line, odds, live=live, side=side)
@@ -1045,6 +1045,11 @@ class Collector:
             al = dict(bet, c=g["c"], names=g["names"], min_price=round(bet["price"] - 0.05, 2))
             mid = self._chan_alert(telegram.format_stc(al, self._bank(), frac, url, note=note), telegram.exec_buttons(bet["game_id"]))
             self._fan(kind, bet["game_id"], bet["ts_ms"], "", pct, lambda b, f, n, al=al: telegram.format_stc(al, b, f, url, note=n), repeat=False)
+            self._ntfy_alert(
+                f"stc:{bet['game_id']}:{bet['ts_ms']}:{bet['line']:g}:{bet['side']}",
+                f"STC · {bet['rule']}", bet["players"], bet["line"], bet["price"],
+                live=bool(s.live), side=bet["side"],
+            )
             bankroll.record_quote(self.st3.db, bet["game_id"], kind, bet["ts_ms"], round(self._bank() * frac, 2))
             for m in g["members"]:
                 if m["id"] == bet["id"]:
