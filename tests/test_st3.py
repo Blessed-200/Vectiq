@@ -146,6 +146,42 @@ def test_collector_flow_arm_alert_button_settle_and_silenced_legacy(tmp_path):
     assert round(st.summary()["pnl"], 2) == 1.15 and legacy == []          # legacy Masters model stays silent
 
 
+def test_st3_notification_failure_does_not_prevent_ntfy_queueing(tmp_path):
+    import pytest
+
+    from test_masters import NOW, FakeClient
+
+    from vectiq.collector import Collector
+    from vectiq.store.tape import TapeWriter
+
+    order = []
+
+    class NtfyRecorder:
+        def submit(self, *_args, **_kwargs):
+            order.append("ntfy")
+
+        def close(self):
+            pass
+
+    def telegram_failure(*_args, **_kwargs):
+        order.append("telegram")
+        raise TimeoutError("Telegram timed out")
+
+    col = Collector(
+        FakeClient(),
+        TapeWriter(tmp_path / "t"),
+        st3_ledger=PaperLedger(tmp_path / "st3.sqlite", 100.0),
+        alerts="st3",
+        notify_alert=telegram_failure,
+        ntfy_notifier=NtfyRecorder(),
+    )
+
+    with pytest.raises(TimeoutError, match="Telegram timed out"):
+        col._st3(_s([(11, 5)]), NOW)
+
+    assert order == ["ntfy", "telegram"]
+
+
 def test_paused_guard_records_paper_but_does_not_alert(tmp_path):
     from test_masters import NOW, FakeClient
 

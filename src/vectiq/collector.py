@@ -563,12 +563,12 @@ class Collector:
                 note = "Ya hay apuesta PRE en este partido: tope 2 % entre las dos."
         frac, note = self._flat(frac, note, al.players, pct=self.stake_pct * bankroll.REL_ST3, gid=al.game_id)
         if talk and ok and frac >= self._send_floor():
+            self._ntfy_alert(f"st3:{al.game_id}:{al.ts_ms}:{al.line:g}", "ST3", al.players,
+                             al.line, al.price, live=True)
             mid = self._chan_alert(telegram.format_st3(al, self._bank(), frac, al.url, note=note),
                                     telegram.exec_buttons(al.game_id))
             self._fan("bet", al.game_id, al.ts_ms, al.players, self.stake_pct * bankroll.REL_ST3,
                       lambda b, f, n: telegram.format_st3(al, b, f, al.url, note=n))
-            self._ntfy_alert(f"st3:{al.game_id}:{al.ts_ms}:{al.line:g}", "ST3", al.players,
-                             al.line, al.price, live=True)
             st3.record_alert(self.st3.db, al, "bet", mid)
             bankroll.record_quote(self.st3.db, al.game_id, "bet", al.ts_ms, round(self._bank() * frac, 2))
             self._st3_t = now_s
@@ -613,11 +613,11 @@ class Collector:
         frac = st3.stake_fraction(self.st0.drawdown(), ev)
         frac, note = self._flat(frac, "", al.players, pct=st0.STAKE_PCT, gid=al.game_id)
         if ok and frac >= self._send_floor():
+            self._ntfy_alert(f"st0:{al.game_id}:{al.ts_ms}:{al.line:g}", "ST0", al.players,
+                             al.line, al.price, live=False)
             mid = self._chan_alert(telegram.format_st0(al, self._bank(), frac, al.url, note=note), telegram.exec_buttons(al.game_id))
             self._fan("st0", al.game_id, al.ts_ms, al.players, st0.STAKE_PCT,
                       lambda b, f, n: telegram.format_st0(al, b, f, al.url, note=n))
-            self._ntfy_alert(f"st0:{al.game_id}:{al.ts_ms}:{al.line:g}", "ST0", al.players,
-                             al.line, al.price, live=False)
             st3.record_alert(self.st3.db, al, "st0", mid)
             bankroll.record_quote(self.st3.db, al.game_id, "st0", al.ts_ms, round(self._bank() * frac, 2))
             log.info("st0 alert %s under %s @%s", al.players, al.line, al.price)
@@ -657,12 +657,12 @@ class Collector:
         frac, note = st5.stake_for(self.st5.drawdown(), other, ev)
         frac, note = self._flat(frac, note, al.players, gid=al.game_id)
         if ok and frac >= self._send_floor():
+            self._ntfy_alert(f"st5:{al.game_id}:{al.ts_ms}:{al.line:g}", "ST5", al.players,
+                             al.line, al.price, live=True)
             mid = self._chan_alert(telegram.format_st5(al, self._bank(), frac, al.url, note=note),
                                     telegram.exec_buttons(al.game_id))
             self._fan("st5", al.game_id, al.ts_ms, al.players, self.stake_pct,
                       lambda b, f, n: telegram.format_st5(al, b, f, al.url, note=n))
-            self._ntfy_alert(f"st5:{al.game_id}:{al.ts_ms}:{al.line:g}", "ST5", al.players,
-                             al.line, al.price, live=True)
             st3.record_alert(self.st3.db, st3.Alert(al.game_id, al.players, al.league, tuple(al.sets[0]), al.inplay, al.line,
                                                     al.price, [], al.ts_ms), "st5", mid)
             bankroll.record_quote(self.st3.db, al.game_id, "st5", al.ts_ms, round(self._bank() * frac, 2))
@@ -1043,13 +1043,13 @@ class Collector:
             kind = conjunta.kind_of(bet["id"])
             url = masters.match_url(s)
             al = dict(bet, c=g["c"], names=g["names"], min_price=round(bet["price"] - 0.05, 2))
-            mid = self._chan_alert(telegram.format_stc(al, self._bank(), frac, url, note=note), telegram.exec_buttons(bet["game_id"]))
-            self._fan(kind, bet["game_id"], bet["ts_ms"], "", pct, lambda b, f, n, al=al: telegram.format_stc(al, b, f, url, note=n), repeat=False)
             self._ntfy_alert(
                 f"stc:{bet['game_id']}:{bet['ts_ms']}:{bet['line']:g}:{bet['side']}",
                 f"STC · {bet['rule']}", bet["players"], bet["line"], bet["price"],
                 live=bool(s.live), side=bet["side"],
             )
+            mid = self._chan_alert(telegram.format_stc(al, self._bank(), frac, url, note=note), telegram.exec_buttons(bet["game_id"]))
+            self._fan(kind, bet["game_id"], bet["ts_ms"], "", pct, lambda b, f, n, al=al: telegram.format_stc(al, b, f, url, note=n), repeat=False)
             bankroll.record_quote(self.st3.db, bet["game_id"], kind, bet["ts_ms"], round(self._bank() * frac, 2))
             for m in g["members"]:
                 if m["id"] == bet["id"]:
