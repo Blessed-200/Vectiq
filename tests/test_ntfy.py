@@ -167,3 +167,28 @@ def test_ntfy_queue_is_not_fanned_out_per_telegram_user(tmp_path):
 
     assert sent_to == [1, 2]
     assert len(session.payloads) == 1
+
+
+def test_collector_ntfy_only_accepts_operational_st0_st3_st5(tmp_path):
+    from vectiq.collector import Collector
+    from vectiq.store.tape import TapeWriter
+
+    session = RecordingSession()
+    notifier = NtfyNotifier("topic", session=session)
+    collector = Collector(
+        client=type("Client", (), {})(),
+        tape=TapeWriter(tmp_path / "tape"),
+        ntfy_notifier=notifier,
+    )
+
+    collector._ntfy_alert("st0:1", "ST0", "A vs B", 100, 2.2, live=False)
+    collector._ntfy_alert("st3:2", "ST3", "A vs B", 100, 2.2, live=True)
+    collector._ntfy_alert("st5:3", "ST5", "A vs B", 100, 2.2, live=True)
+    collector._ntfy_alert("st4:4", "ST4", "A vs B", 100, 2.2, live=True)
+    collector._ntfy_alert("stc:5", "STC · R1", "A vs B", 100, 2.2, live=True)
+    collector._ntfy_alert("pre:6", "PREPARTIDO", "A vs B", 100, 2.2, live=False)
+    collector._ntfy_alert("masters:7", "MASTERS", "A vs B", 100, 2.2, live=True)
+    notifier._queue.join()
+    notifier.close()
+
+    assert len(session.payloads) == 3

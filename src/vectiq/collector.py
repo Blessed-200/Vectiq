@@ -123,6 +123,8 @@ class Collector:
     def _ntfy_alert(self, event_id: str, alert_type: str, players_: str, line: float,
                     odds: float | None, *, live: bool, side: str = "under") -> None:
         """Queue a minimal public signal once, independently of Telegram's recipient fan-out."""
+        if alert_type not in {"ST0", "ST3", "ST5"}:
+            return
         try:
             self.ntfy.submit(event_id, alert_type, players_, line, odds, live=live, side=side)
         except Exception:
@@ -698,8 +700,6 @@ class Collector:
         if ok and frac >= 0.0025:
             mid = self.notify_alert(telegram.format_st4(al, self._bank(), frac, al.url, note=note),
                                     telegram.exec_buttons(al.game_id))
-            self._ntfy_alert(f"st4:{al.game_id}:{al.ts_ms}:{al.line:g}", "ST4", al.players,
-                             al.line, al.price, live=True)
             st3.record_alert(self.st3.db, st3.Alert(al.game_id, al.players, al.league, tuple(al.sets[0]), al.inplay, al.line,
                                                     al.price, [], al.ts_ms), "st4", mid)
             log.info("st4 alert %s under %s @%s", al.players, al.line, al.price)
@@ -974,11 +974,6 @@ class Collector:
             elif "masters" in self.alerts:        # legacy format, silent by default
                 self._alert_t = now_s
                 self.notify(telegram.format_masters(pick, bk, sprt=self.sprt, drawdown=self.mledger.drawdown()))
-                self._ntfy_alert(
-                    f"masters:{pick.signal.game_id}:{s.fetched_ms}:{pick.signal.line}",
-                    "MASTERS", pick.signal.players, pick.signal.line, pick.signal.price,
-                    live=pick.k != 0, side=pick.signal.side,
-                )
             log.info("masters %s %s under %s @%s ev=%.3f", pick.stage, pick.signal.players, pick.signal.line,
                      pick.signal.price, pick.signal.ev)
 
@@ -1050,11 +1045,6 @@ class Collector:
             al = dict(bet, c=g["c"], names=g["names"], min_price=round(bet["price"] - 0.05, 2))
             mid = self._chan_alert(telegram.format_stc(al, self._bank(), frac, url, note=note), telegram.exec_buttons(bet["game_id"]))
             self._fan(kind, bet["game_id"], bet["ts_ms"], "", pct, lambda b, f, n, al=al: telegram.format_stc(al, b, f, url, note=n), repeat=False)
-            self._ntfy_alert(
-                f"stc:{bet['game_id']}:{bet['ts_ms']}:{bet['line']:g}:{bet['side']}",
-                f"STC · {bet['rule']}", bet["players"], bet["line"], bet["price"],
-                live=bool(s.live), side=bet["side"],
-            )
             bankroll.record_quote(self.st3.db, bet["game_id"], kind, bet["ts_ms"], round(self._bank() * frac, 2))
             for m in g["members"]:
                 if m["id"] == bet["id"]:
@@ -1178,9 +1168,6 @@ class Collector:
             start_s = now_s + (pick.minutes_to_start or 0) * 60
             mid = self.notify_alert(telegram.format_pre(pick, self._bank(), frac, start_s),
                                     telegram.exec_buttons(s.game_id))
-            self._ntfy_alert(f"pre:{s.game_id}:{s.fetched_ms}:{pick.signal.line:g}",
-                             "PREPARTIDO", pick.signal.players, pick.signal.line,
-                             pick.signal.price, live=False, side=pick.signal.side)
             st3.record_alert(self.st3.db, st3.Alert(s.game_id, pick.signal.players, s.league, (0, 0), (0, 0), pick.signal.line,
                                                     pick.signal.price, [], s.fetched_ms), "pre", mid)
             self._alert_t = now_s
