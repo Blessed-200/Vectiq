@@ -1,5 +1,6 @@
 import json
 import math
+from datetime import datetime, timezone
 
 from vectiq.feed.schema import MatchState, Quote
 from vectiq.signals import laboratorio
@@ -70,6 +71,56 @@ def test_live_sends_once_binds_one_chat_and_settles(tmp_path):
     rp = lab.db.execute("SELECT result FROM pbets").fetchall()
     assert all(r[0] in ("W", "L") for r in rp)                 # la rama P también se liquida
     assert lab.summary(table="pbets")["alerts"] == len(rp)
+
+
+def test_tool_recent_report_compares_closed_days_and_reports_risk(tmp_path):
+    lab = LabLive(tmp_path / "recent.sqlite", token="", chat_id="", model=flat_model())
+    day26 = int(datetime(2026, 12, 26, 11, tzinfo=timezone.utc).timestamp() * 1000)
+    day27 = day26 + 86_400_000
+    day28 = day27 + 86_400_000
+    lab.db.executemany(
+        "INSERT INTO hbets(id,game_id,ts_ms,rule,price,mult,status,sent,result,pnl) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?)",
+        [
+            (1, 101, day26 + 100, "st0", 2.0, 1.5, "ok", 1, "W", 1.5),
+            (2, 102, day26 + 200, "st3", 2.0, 1.0, "fuera: puntaje bajo", 0, "L", -1.0),
+            (3, 103, day27 + 100, "st0", 2.0, 0.75, "ok", 1, "L", -0.75),
+            (4, 104, day27 + 200, "st5", 3.0, 1.0, "fuera: set ya iniciado", 0, "W", 2.0),
+            (5, 105, day28 + 100, "st0", 2.0, 1.0, "ok", 1, "W", 1.0),
+        ],
+    )
+    lab.db.commit()
+
+    report = lab.tool_recent_report(day28 + 3_600_000, days=2)
+
+    assert "26/12–27/12" in report
+    assert "Herramienta: <b>2</b> liquidadas · 50.0% acierto · ROI +0.0%" in report
+    assert "Candidatas ST capturadas: <b>4</b> liquidadas · 50.0% acierto · ROI +25.0%" in report
+    assert "caída máx. 1.0 vs 2.0 u, racha perdedora 1 vs 2" in report
+    assert "Partidos únicos: herramienta 2" in report
+    assert "enviadas 2/2" in report
+    assert "stake por nivel simulado" in report
+    assert "28/12" not in report
+
+
+def test_resumen_command_sends_recent_daily_comparison(tmp_path):
+    sent = []
+    lab = LabLive(
+        tmp_path / "command.sqlite",
+        token="T",
+        chat_id="42",
+        model=flat_model(),
+        send=lambda text, chat: sent.append(text) or 1,
+        updates=lambda offset: [
+            {"update_id": 1, "message": {"text": "/resumen", "chat": {"id": 42}}}
+        ],
+    )
+
+    lab._poll()
+
+    assert len(sent) == 2
+    assert "RESUMEN · desde el inicio" in sent[0]
+    assert "PRUEBA vs operación" in sent[1]
 
 
 def test_without_token_nothing_is_sent(tmp_path):

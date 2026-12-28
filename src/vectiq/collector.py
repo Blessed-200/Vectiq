@@ -104,6 +104,7 @@ class Collector:
         self.pending: dict[int, dict] = {}       # vanished without a final: waiting for the results service
         self._res_cache: dict[tuple[int, int], tuple[float, dict]] = {}
         self.pending_deadline_s = 5400.0
+        self._sync_lab_results()
 
     # -- helpers -----------------------------------------------------------
     def _alert_out(self, text: str, buttons=None, silent: bool = False) -> int | None:
@@ -1044,6 +1045,46 @@ class Collector:
         except Exception:  # noqa: BLE001 - test layer
             log.warning("lab %s failed", name, exc_info=True)
 
+    def _sync_lab_results(self) -> None:
+        """Backfill trial outcomes from settled operation books without changing their state."""
+        if self.lab is None:
+            return
+        try:
+            open_ids = [
+                row[0]
+                for row in self.lab.db.execute(
+                    "SELECT DISTINCT game_id FROM hbets WHERE result IS NULL"
+                )
+            ]
+            books = []
+            seen = set()
+            for book in (self.st0, self.st3, self.st5, self.cand):
+                if book is not None and id(book) not in seen:
+                    books.append(book)
+                    seen.add(id(book))
+            for game_id in open_ids:
+                total = None
+                voided = False
+                for book in books:
+                    row = book.db.execute(
+                        "SELECT final_total,result FROM bets WHERE game_id=? AND result IS NOT NULL "
+                        "ORDER BY CASE WHEN final_total IS NULL THEN 1 ELSE 0 END LIMIT 1",
+                        (game_id,),
+                    ).fetchone()
+                    if row is None:
+                        continue
+                    if row[0] is not None:
+                        total = int(row[0])
+                        break
+                    if row[1] == "V":
+                        voided = True
+                if total is not None:
+                    self.lab.settle_candidates(game_id, total)
+                elif voided:
+                    self.lab.void_candidates(game_id)
+        except Exception:  # noqa: BLE001 - the isolated trial must not affect operation
+            log.warning("lab result sync failed", exc_info=True)
+
     def _sombra_final(self, gid: int) -> None:
         if self.sombra is None:
             return
@@ -1143,6 +1184,7 @@ class Collector:
                 elif champ is None or now_s - (start or 0) > 6 * 3600:   # legacy row, or service silent for 6 h
                     led.settle_vanished(gid, 0)
                     log.info("orphan bet voided for game %s", gid)
+        self._sync_lab_results()
 
     def _all_books(self, now_s: float) -> list[dict]:
         """Every paper book (ours + Devin's shadow engine when its state is published) as dashboard records."""

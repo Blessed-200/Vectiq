@@ -469,6 +469,32 @@ class LabLive:
                 out["dropped"][r[3].replace("fuera: ", "")] = out["dropped"].get(r[3].replace("fuera: ", ""), 0) + 1
         return out
 
+    def settle_candidates(self, game_id: int, total: int) -> None:
+        """Mirror an official operation-ledger result into the isolated trial book."""
+        rows = self.db.execute(
+            "SELECT id,side,line,price,mult FROM hbets WHERE game_id=? AND result IS NULL",
+            (game_id,),
+        ).fetchall()
+        for row_id, side, line, price, mult in rows:
+            result = "P" if total == line else (
+               "W" if (total < line) == (side == "under") else "L"
+            )
+            pnl = 0.0 if result == "P" else (
+               mult * (price - 1) if result == "W" else -mult
+            )
+            self.db.execute(
+               "UPDATE hbets SET final_total=?,result=?,pnl=? WHERE id=?",
+               (total, result, pnl, row_id),
+            )
+        self.db.commit()
+
+    def void_candidates(self, game_id: int) -> None:
+        self.db.execute(
+            "UPDATE hbets SET result='V',pnl=0 WHERE game_id=? AND result IS NULL",
+            (game_id,),
+        )
+        self.db.commit()
+
     def tool_report(self, title: str, m: dict) -> str:
         hit = f"{100 * m['won'] / m['settled']:.0f} %" if m["settled"] else "-"
         roi = f"{100 * m['units'] / m['staked']:+.1f} %" if m["staked"] else "-"
@@ -478,6 +504,188 @@ class LabLive:
         real = self.real_price_line()
         return (f"<b>RESUMEN · {title}</b>\nAlertas {m['alerts']} · liquidadas {m['settled']} · acierto {hit}\n"
                 f"Resultado <b>{m['units']:+.2f} u</b> · ROI {roi}{sal}{real}\n<i>Descartadas: {drop}</i>")
+
+    @staticmethod
+    def _tool_book_stats(rows: list[dict]) -> dict:
+        settled = sorted(
+            (row for row in rows if row["result"] in ("W", "L")),
+            key=lambda row: (row["ts_ms"], row["id"]),
+        )
+        n = len(settled)
+        wins = sum(row["result"] == "W" for row in settled)
+        units = sum(
+            row["price"] - 1 if row["result"] == "W" else -1
+            for row in settled
+        )
+        weighted_units = sum(
+            (row["price"] - 1 if row["result"] == "W" else -1) * row["mult"]
+            for row in settled
+        )
+        weighted_stake = sum(row["mult"] for row in settled)
+        taken_rows = [row for row in settled if row["taken"] is not None]
+        taken_units = sum(
+            (row["taken"] - 1 if row["result"] == "W" else -1) * row["mult"]
+            for row in taken_rows
+        )
+        taken_stake = sum(row["mult"] for row in taken_rows)
+        equity = peak = max_drawdown = 0.0
+        losing_streak = max_losing_streak = 0
+        for row in settled:
+            pnl = row["price"] - 1 if row["result"] == "W" else -1
+            equity += pnl
+            peak = max(peak, equity)
+            max_drawdown = max(max_drawdown, peak - equity)
+            if row["result"] == "L":
+                losing_streak += 1
+                max_losing_streak = max(max_losing_streak, losing_streak)
+            else:
+                losing_streak = 0
+        unique = []
+        seen_games = set()
+        for row in settled:
+            if row["game_id"] not in seen_games:
+                unique.append(row)
+                seen_games.add(row["game_id"])
+        unique_equity = unique_peak = unique_drawdown = 0.0
+        unique_streak = unique_max_streak = 0
+        for row in unique:
+            pnl = row["price"] - 1 if row["result"] == "W" else -1
+            unique_equity += pnl
+            unique_peak = max(unique_peak, unique_equity)
+            unique_drawdown = max(unique_drawdown, unique_peak - unique_equity)
+            if row["result"] == "L":
+                unique_streak += 1
+                unique_max_streak = max(unique_max_streak, unique_streak)
+            else:
+                unique_streak = 0
+        return {
+            "alerts": len(rows),
+            "settled": n,
+            "wins": wins,
+            "losses": n - wins,
+            "pushes": sum(row["result"] == "P" for row in rows),
+            "voids": sum(row["result"] == "V" for row in rows),
+            "open": sum(row["result"] is None for row in rows),
+            "sent": sum(row["sent"] == 1 for row in rows),
+            "hit": wins / n if n else None,
+            "units": units,
+            "roi": units / n if n else None,
+            "weighted_units": weighted_units,
+            "weighted_stake": weighted_stake,
+            "weighted_roi": weighted_units / weighted_stake if weighted_stake else None,
+            "taken_count": len(taken_rows),
+            "taken_roi": taken_units / taken_stake if taken_stake else None,
+            "max_drawdown": max_drawdown,
+            "max_losing_streak": max_losing_streak,
+            "unique": len(unique),
+            "unique_wins": sum(row["result"] == "W" for row in unique),
+            "unique_units": sum(
+                row["price"] - 1 if row["result"] == "W" else -1
+                for row in unique
+            ),
+            "unique_max_drawdown": unique_drawdown,
+            "unique_max_losing_streak": unique_max_streak,
+        }
+
+    def tool_recent_report(self, now_ms: int, days: int = 7) -> str:
+        """Compare accepted trial alerts with all captured ST candidates over closed Cuba days."""
+        day_index = (now_ms - DAY_SHIFT_MS) // 86_400_000
+        end_ms = day_index * 86_400_000 + DAY_SHIFT_MS
+        start_ms = end_ms - days * 86_400_000
+        rows = [
+            dict(zip(
+                ("id", "game_id", "ts_ms", "price", "mult", "status", "sent", "result", "taken"),
+                row,
+            ))
+            for row in self.db.execute(
+                "SELECT id,game_id,ts_ms,price,mult,status,sent,result,taken FROM hbets "
+                "WHERE ts_ms>=? AND ts_ms<? ORDER BY ts_ms,id",
+                (start_ms, end_ms),
+            )
+        ]
+        if not rows:
+            return "<b>PRUEBA vs operación</b>\nTodavía no hay alertas en días cerrados."
+
+        selected = [row for row in rows if row["status"] == "ok"]
+        trial = self._tool_book_stats(selected)
+        baseline = self._tool_book_stats(rows)
+        first_day = time.strftime(
+            "%d/%m", time.gmtime((start_ms - DAY_SHIFT_MS) / 1000)
+        )
+        last_day = time.strftime(
+            "%d/%m", time.gmtime((end_ms - 1 - DAY_SHIFT_MS) / 1000)
+        )
+
+        def percent(value: float | None) -> str:
+            return "—" if value is None else f"{100 * value:+.1f}%"
+
+        def hit(value: float | None) -> str:
+            return "—" if value is None else f"{100 * value:.1f}%"
+
+        def book_line(label: str, stats: dict) -> str:
+            return (
+                f"{label}: <b>{stats['settled']:,}</b> liquidadas · "
+                f"{hit(stats['hit'])} acierto · ROI {percent(stats['roi'])} · "
+                f"{stats['units']:+.1f} u (1u plana)"
+            )
+
+        out = [
+            f"<b>PRUEBA vs operación</b> · {days} días Cuba cerrados ({first_day}–{last_day})",
+            "Cuota anunciada; abiertas y anuladas excluidas; ROI por 1u plana.",
+            book_line("Herramienta", trial),
+            book_line("Candidatas ST capturadas", baseline),
+            (
+                f"Partidos únicos: herramienta {trial['unique']:,}, "
+                f"{hit(trial['unique_wins'] / trial['unique'] if trial['unique'] else None)} "
+                f"acierto, ROI {percent(trial['unique_units'] / trial['unique'] if trial['unique'] else None)}, "
+                f"caída {trial['unique_max_drawdown']:.1f} u, racha {trial['unique_max_losing_streak']}; "
+                f"base {baseline['unique']:,}, "
+                f"{hit(baseline['unique_wins'] / baseline['unique'] if baseline['unique'] else None)}, "
+                f"ROI {percent(baseline['unique_units'] / baseline['unique'] if baseline['unique'] else None)}, "
+                f"caída {baseline['unique_max_drawdown']:.1f} u, racha {baseline['unique_max_losing_streak']}."
+            ),
+            (
+                f"Selección {100 * trial['alerts'] / baseline['alerts']:.0f}% de alertas · "
+                f"enviadas {trial['sent']}/{trial['alerts']} · "
+                f"por alerta: caída máx. {trial['max_drawdown']:.1f} vs {baseline['max_drawdown']:.1f} u, "
+                f"racha perdedora {trial['max_losing_streak']} vs {baseline['max_losing_streak']}."
+            ),
+            (
+                f"Abiertas: {trial['open']} herramienta / {baseline['open']} base · "
+                f"anuladas: {trial['voids']} / {baseline['voids']}."
+            ),
+            (
+                f"Con stake por nivel simulado: ROI {percent(trial['weighted_roi'])}, "
+                f"{trial['weighted_units']:+.1f} u sobre {trial['weighted_stake']:.0f} u."
+            ),
+            "<b>Día por día</b> · aciertos y ROI; prueba / base ST:",
+        ]
+        for offset in range(days):
+            day_start = start_ms + offset * 86_400_000
+            day_end = day_start + 86_400_000
+            day_rows = [row for row in rows if day_start <= row["ts_ms"] < day_end]
+            day_selected = [row for row in day_rows if row["status"] == "ok"]
+            a = self._tool_book_stats(day_selected)
+            b = self._tool_book_stats(day_rows)
+            day = time.strftime(
+                "%d/%m", time.gmtime((day_start - DAY_SHIFT_MS) / 1000)
+            )
+            out.append(
+                f"{day} · {a['wins']}/{a['settled']} {hit(a['hit'])} {percent(a['roi'])} / "
+                f"{b['wins']}/{b['settled']} {hit(b['hit'])} {percent(b['roi'])}"
+            )
+        out.append(
+            "<i>Comparación descriptiva, no prueba estadística; las alertas de un partido "
+            "se parecen entre sí. Caída y racha siguen el orden de alerta; no es dinero real.</i>"
+        )
+        if trial["taken_count"]:
+            out.append(
+                f"Cuota realmente anotada: {trial['taken_count']} apuestas · "
+                f"ROI {percent(trial['taken_roi'])}."
+            )
+        else:
+            out.append("Sin cuotas realmente pagadas anotadas en este período.")
+        return "\n".join(out)
 
     def real_price_line(self) -> str:
         rows = self.db.execute("SELECT mult,price,taken,result FROM hbets WHERE status='ok' AND taken IS NOT NULL AND result IN ('W','L')").fetchall()
@@ -644,6 +852,7 @@ class LabLive:
                 self._send("<b>LAB activado.</b> Este canal es solo tuyo. Escribe /resumen para ver cómo va la herramienta.")
             elif text.startswith("/resumen") and chat == self.chat():
                 self._send(self.tool_report("desde el inicio", self.tool_summary()))
+                self._send(self.tool_recent_report(int(time.time() * 1000)))
                 tt = self.tool_tiers()
                 if tt:
                     self._send(tt)

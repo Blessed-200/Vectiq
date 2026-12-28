@@ -428,6 +428,7 @@ def test_candidate_bet_settles_when_the_final_is_observed_in_the_feed(tmp_path):
 def test_stale_bets_in_every_ledger_are_settled_from_the_results_service(tmp_path):
     from vectiq.feed.client import Response
     from vectiq.signals.engine import Signal
+    from vectiq.signals.lab_live import LabLive
 
     class C(FakeClient):
         def results(self, champ, d0, d1):
@@ -438,10 +439,22 @@ def test_stale_bets_in_every_ledger_are_settled_from_the_results_service(tmp_pat
     assert cand.open_bet(sig, int((NOW - 4 * 3600) * 1000), champ_id=2685660, start_ts=int(NOW - 5 * 3600))
     legacy = Signal(10, "c v d", "Masters. Rusia", [], "under", 99.5, 1.84, 0.55, 0.1, 1.8, 0.001, 90.0, 99.5)
     assert cand.open_bet(legacy, int((NOW - 4 * 3600) * 1000))          # old row: no champ/start stored
-    col = Collector(C(), TapeWriter(tmp_path / "t"), None, cand=cand, notify=lambda m: True)
+    lab = LabLive(tmp_path / "lab.sqlite", token="", chat_id="")
+    lab.db.executemany(
+        "INSERT INTO hbets(game_id,ts_ms,rule,side,line,price,mult,status) VALUES(?,?,?,?,?,?,?,?)",
+        [
+            (9, int((NOW - 4 * 3600) * 1000), "st0", "under", 99.5, 1.84, 1.0, "ok"),
+            (10, int((NOW - 4 * 3600) * 1000), "st3", "under", 99.5, 1.84, 1.0, "fuera: puntaje bajo"),
+        ],
+    )
+    lab.db.commit()
+    col = Collector(C(), TapeWriter(tmp_path / "t"), None, cand=cand, lab=lab, notify=lambda m: True)
     col._sweep_orphans(NOW)
     rows = dict(cand.db.execute("select game_id, result||':'||src from bets").fetchall())
     assert rows[9] == "W:results_api" and rows[10] == "V:void" and not cand.open_games()
+    result, pnl = lab.db.execute("SELECT result,pnl FROM hbets WHERE game_id=9").fetchone()
+    assert result == "W" and pnl == pytest.approx(0.84)
+    assert lab.db.execute("SELECT result,pnl FROM hbets WHERE game_id=10").fetchone() == ("V", 0.0)
 
 
 def test_dashboard_counts_only_real_results_and_renders(tmp_path):

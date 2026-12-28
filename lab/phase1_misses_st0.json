@@ -1,0 +1,542 @@
+{
+  "phase": 1,
+  "verdict": "BLOCKED_INCONCLUSIVE",
+  "stop_reason": "La fase 1 no puede decidir: falta precisión de muestra o hay buckets sin cotización/CLV reconstruible. No se autoriza modelar aún.",
+  "definition": {
+    "event": "un partido B07 único",
+    "target": "Under de la línea mínima de la escalera prepartido",
+    "daily_cluster": "Cuba 06:00 a 06:00",
+    "miss_population": "todos los partidos no seleccionados por ST0; incluye W y L",
+    "ev_formula": "under_rate * odds_mean - 1",
+    "clv_formula": "odds_under(signal) / odds_under(close) - 1, same line",
+    "clv_positive": "cuota de cierre más baja que la cotización virtual de entrada"
+  },
+  "audit": {
+    "universe_events": 12784,
+    "universe_days": 29,
+    "day_range_cuba": [
+      "2026-11-23",
+      "2026-12-21"
+    ],
+    "matched_tape": 12590,
+    "matched_st0": 4407,
+    "eligible_b07": 10378,
+    "target_winners": 6286,
+    "target_winners_selected": 2235,
+    "target_winners_missed": 4051,
+    "st0_replay_matched": 3349,
+    "st0_replay_total": 3369,
+    "rating_training_rows_with_completion_time": 22344
+  },
+  "buckets": {
+    "B1_precio_bajo": {
+      "n": 4189,
+      "n_priced": 4189,
+      "missed_winners": 2043,
+      "odds_mean": 2.0221365481021722,
+      "under_rate": 0.4877058963953211,
+      "ev": -0.013792082174089781,
+      "realized_roi": -0.013995703031749806,
+      "clv_mean": 2.668116012480344e-05,
+      "ci_low": -0.04164207045395918,
+      "ci_high": 0.010907841859968848,
+      "detail_counts": {
+        "primera cuota Under por debajo del umbral mínimo aplicable": 4189
+      }
+    },
+    "B2_rating_filtro": {
+      "n": 2088,
+      "n_priced": 2088,
+      "missed_winners": 980,
+      "odds_mean": 2.150586685823755,
+      "under_rate": 0.46934865900383144,
+      "ev": 0.00937497706287349,
+      "realized_roi": 0.009187260536398519,
+      "clv_mean": 0.0006739797436107348,
+      "ci_low": -0.034082456000892325,
+      "ci_high": 0.05335055125862853,
+      "detail_counts": {
+        "precio 2.10–2.20, rating por encima de -0.4": 2088
+      }
+    },
+    "B3_sin_linea": {
+      "n": 123,
+      "n_priced": 0,
+      "missed_winners": 57,
+      "odds_mean": null,
+      "under_rate": null,
+      "ev": null,
+      "realized_roi": null,
+      "clv_mean": null,
+      "ci_low": null,
+      "ci_high": null,
+      "detail_counts": {
+        "no hubo escalera B07 elegible antes del inicio": 123
+      }
+    },
+    "B4_timing": {
+      "n": 1892,
+      "n_priced": 0,
+      "missed_winners": 931,
+      "odds_mean": null,
+      "under_rate": null,
+      "ev": null,
+      "realized_roi": null,
+      "clv_mean": null,
+      "ci_low": null,
+      "ci_high": null,
+      "detail_counts": {
+        "solo hay cotizaciones después del inicio": 1892
+      }
+    },
+    "B5_otro": {
+      "n": 85,
+      "n_priced": 85,
+      "missed_winners": 40,
+      "odds_mean": 2.1497882352941176,
+      "under_rate": 0.47058823529411764,
+      "ev": 0.011665051903114065,
+      "realized_roi": 0.009517647058823579,
+      "clv_mean": 0.0007288733996970014,
+      "ci_low": -0.2267301512287334,
+      "ci_high": 0.253305035623717,
+      "detail_counts": {
+        "había señal elegible pero falta el registro ST0": 85
+      },
+      "cases": [
+        {
+          "game_id": 773607226,
+          "day": "2026-11-23",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 773619906,
+          "day": "2026-11-23",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 773641831,
+          "day": "2026-11-23",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 773642414,
+          "day": "2026-11-23",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 773689358,
+          "day": "2026-11-23",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 773700252,
+          "day": "2026-11-23",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 773798992,
+          "day": "2026-11-24",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 773839605,
+          "day": "2026-11-24",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 773888373,
+          "day": "2026-11-24",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 773989589,
+          "day": "2026-11-24",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 774074375,
+          "day": "2026-11-25",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 774135576,
+          "day": "2026-11-25",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 774161969,
+          "day": "2026-11-25",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 774174627,
+          "day": "2026-11-25",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 774186152,
+          "day": "2026-11-25",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 774271952,
+          "day": "2026-11-25",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 774348272,
+          "day": "2026-11-26",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 774348023,
+          "day": "2026-11-26",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 774369734,
+          "day": "2026-11-26",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 774403330,
+          "day": "2026-11-26",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 774416975,
+          "day": "2026-11-26",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 774435862,
+          "day": "2026-11-26",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 774467030,
+          "day": "2026-11-26",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 774518632,
+          "day": "2026-11-26",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 774528106,
+          "day": "2026-11-26",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 774667133,
+          "day": "2026-11-27",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 774832820,
+          "day": "2026-11-27",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 775075002,
+          "day": "2026-11-28",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 775296809,
+          "day": "2026-11-29",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 775315511,
+          "day": "2026-11-29",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 775324168,
+          "day": "2026-11-29",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 775327614,
+          "day": "2026-11-29",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 775388695,
+          "day": "2026-11-29",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 775410746,
+          "day": "2026-11-29",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 775455625,
+          "day": "2026-11-29",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 775573400,
+          "day": "2026-11-30",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 775711803,
+          "day": "2026-11-30",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 775734805,
+          "day": "2026-11-30",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 775747569,
+          "day": "2026-12-01",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 775771896,
+          "day": "2026-12-01",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 775772277,
+          "day": "2026-12-01",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 775844671,
+          "day": "2026-12-01",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 775992712,
+          "day": "2026-12-01",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 776016507,
+          "day": "2026-12-01",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 776120362,
+          "day": "2026-12-02",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 776151921,
+          "day": "2026-12-02",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 776311380,
+          "day": "2026-12-02",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 776424708,
+          "day": "2026-12-03",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 776447937,
+          "day": "2026-12-03",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 776562623,
+          "day": "2026-12-03",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 776640784,
+          "day": "2026-12-04",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 776738872,
+          "day": "2026-12-04",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 776751120,
+          "day": "2026-12-04",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 776769919,
+          "day": "2026-12-04",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 777031591,
+          "day": "2026-12-05",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 777144570,
+          "day": "2026-12-05",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 777180691,
+          "day": "2026-12-05",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 777184622,
+          "day": "2026-12-05",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 777190314,
+          "day": "2026-12-05",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 777433340,
+          "day": "2026-12-06",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 777568341,
+          "day": "2026-12-07",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 777578804,
+          "day": "2026-12-07",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 777759397,
+          "day": "2026-12-07",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 777978823,
+          "day": "2026-12-08",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 778054671,
+          "day": "2026-12-08",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 778165304,
+          "day": "2026-12-09",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 778403809,
+          "day": "2026-12-10",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 778463024,
+          "day": "2026-12-10",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 778527442,
+          "day": "2026-12-10",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 778712960,
+          "day": "2026-12-11",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 779198129,
+          "day": "2026-12-12",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 779209886,
+          "day": "2026-12-12",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 779368340,
+          "day": "2026-12-13",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 779682289,
+          "day": "2026-12-14",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 779719632,
+          "day": "2026-12-14",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 779867651,
+          "day": "2026-12-15",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 780141117,
+          "day": "2026-12-16",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 780406166,
+          "day": "2026-12-17",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 780481497,
+          "day": "2026-12-17",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 780494608,
+          "day": "2026-12-17",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 780596400,
+          "day": "2026-12-18",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 780766863,
+          "day": "2026-12-18",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 781004199,
+          "day": "2026-12-19",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 781091453,
+          "day": "2026-12-19",
+          "detail": "había señal elegible pero falta el registro ST0"
+        },
+        {
+          "game_id": 781327031,
+          "day": "2026-12-20",
+          "detail": "había señal elegible pero falta el registro ST0"
+        }
+      ]
+    }
+  },
+  "positive_buckets": [],
+  "limitations": [
+    "B3 solo puede incluirse si el partido sí tiene una línea objetivo en calibra.sqlite; partidos sin ladder y sin etiqueta de línea no son clasificables como ganadores.",
+    "CLV de misses es contrafactual: primera cotización prepartido disponible frente a la última prepartido, no una apuesta real aceptada.",
+    "La clasificación exacta del rating requiere que la cinta muestre el final de cada partido usado para rating; filas sin timestamp de final quedan fuera del rating para evitar mirar el futuro.",
+    "B07 se exige explícitamente; partidos sin metadato best_of se excluyen y quedan documentados en B5."
+  ]
+}
