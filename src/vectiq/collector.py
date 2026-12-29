@@ -121,12 +121,28 @@ class Collector:
         return self.notify_alert(text, buttons, silent) if self.channel_alerts else None
 
     def _ntfy_alert(self, event_id: str, alert_type: str, players_: str, line: float,
-                    odds: float | None, *, live: bool, side: str = "under") -> None:
-        """Queue a minimal public signal once, independently of Telegram's recipient fan-out."""
-        if alert_type not in {"ST0", "ST3", "ST5"} and not alert_type.startswith("STC"):
+                    odds: float | None, *, live: bool, side: str = "under",
+                    league: str | None = None, sets: list[tuple[int, int]] | None = None,
+                    status: str | None = None, event_time: str | None = None,
+                    url: str | None = None) -> None:
+        """Queue one public sports signal, independently of Telegram's recipient fan-out."""
+        if alert_type not in {"ST0", "ST3", "ST5", "STC"}:
             return
         try:
-            self.ntfy.submit(event_id, alert_type, players_, line, odds, live=live, side=side)
+            self.ntfy.submit(
+                event_id,
+                alert_type,
+                players_,
+                line,
+                odds,
+                live=live,
+                side=side,
+                league=league,
+                sets=sets,
+                status=status,
+                event_time=event_time,
+                url=url,
+            )
         except Exception:
             log.warning("ntfy enqueue failed for %s", alert_type, exc_info=True)
 
@@ -564,7 +580,10 @@ class Collector:
         frac, note = self._flat(frac, note, al.players, pct=self.stake_pct * bankroll.REL_ST3, gid=al.game_id)
         if talk and ok and frac >= self._send_floor():
             self._ntfy_alert(f"st3:{al.game_id}:{al.ts_ms}:{al.line:g}", "ST3", al.players,
-                             al.line, al.price, live=True)
+                             al.line, al.price, live=True, league=al.league, sets=s.sets,
+                             status=s.status,
+                             event_time=telegram.cuba_clock(s.start_ts) if s.start_ts else None,
+                             url=al.url)
             mid = self._chan_alert(telegram.format_st3(al, self._bank(), frac, al.url, note=note),
                                     telegram.exec_buttons(al.game_id))
             self._fan("bet", al.game_id, al.ts_ms, al.players, self.stake_pct * bankroll.REL_ST3,
@@ -614,7 +633,10 @@ class Collector:
         frac, note = self._flat(frac, "", al.players, pct=st0.STAKE_PCT, gid=al.game_id)
         if ok and frac >= self._send_floor():
             self._ntfy_alert(f"st0:{al.game_id}:{al.ts_ms}:{al.line:g}", "ST0", al.players,
-                             al.line, al.price, live=False)
+                             al.line, al.price, live=False, league=al.league, sets=s.sets,
+                             status=s.status,
+                             event_time=telegram.cuba_clock(s.start_ts) if s.start_ts else None,
+                             url=al.url)
             mid = self._chan_alert(telegram.format_st0(al, self._bank(), frac, al.url, note=note), telegram.exec_buttons(al.game_id))
             self._fan("st0", al.game_id, al.ts_ms, al.players, st0.STAKE_PCT,
                       lambda b, f, n: telegram.format_st0(al, b, f, al.url, note=n))
@@ -658,7 +680,10 @@ class Collector:
         frac, note = self._flat(frac, note, al.players, gid=al.game_id)
         if ok and frac >= self._send_floor():
             self._ntfy_alert(f"st5:{al.game_id}:{al.ts_ms}:{al.line:g}", "ST5", al.players,
-                             al.line, al.price, live=True)
+                             al.line, al.price, live=True, league=al.league, sets=s.sets,
+                             status=s.status,
+                             event_time=telegram.cuba_clock(s.start_ts) if s.start_ts else None,
+                             url=al.url)
             mid = self._chan_alert(telegram.format_st5(al, self._bank(), frac, al.url, note=note),
                                     telegram.exec_buttons(al.game_id))
             self._fan("st5", al.game_id, al.ts_ms, al.players, self.stake_pct,
@@ -1045,8 +1070,11 @@ class Collector:
             al = dict(bet, c=g["c"], names=g["names"], min_price=round(bet["price"] - 0.05, 2))
             self._ntfy_alert(
                 f"stc:{bet['game_id']}:{bet['ts_ms']}:{bet['line']:g}:{bet['side']}",
-                f"STC · {bet['rule']}", bet["players"], bet["line"], bet["price"],
-                live=bool(s.live), side=bet["side"],
+                "STC", bet["players"], bet["line"], bet["price"],
+                live=bool(s.live), side=bet["side"], league=bet["league"], sets=s.sets,
+                status=s.status,
+                event_time=telegram.cuba_clock(s.start_ts) if s.start_ts else None,
+                url=url,
             )
             mid = self._chan_alert(telegram.format_stc(al, self._bank(), frac, url, note=note), telegram.exec_buttons(bet["game_id"]))
             self._fan(kind, bet["game_id"], bet["ts_ms"], "", pct, lambda b, f, n, al=al: telegram.format_stc(al, b, f, url, note=n), repeat=False)
