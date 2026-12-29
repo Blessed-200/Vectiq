@@ -47,29 +47,42 @@ class NtfyNotifier:
         *,
         live: bool,
         side: str = "under",
+        league: str | None = None,
+        sets: list[tuple[int, int]] | None = None,
+        status: str | None = None,
+        event_time: str | None = None,
+        url: str | None = None,
     ) -> dict:
         side_label = "UNDER" if side == "under" else "OVER"
         odds_text = f" · cuota {odds:.2f}" if odds is not None else ""
         names = players.strip()
         wager = f"{side_label} {line:g}{odds_text}"
+        details = [
+            "EN VIVO" if live else "PREPARTIDO",
+            names,
+        ]
+        if league:
+            details.append(f"Liga: {league}")
+        details.append(wager)
+        if sets:
+            score = " · ".join(f"{home}-{away}" for home, away in sets)
+            details.append(f"Sets: {score}")
+        if status:
+            details.append(f"Estado: {status}")
+        if event_time:
+            details.append(f"Hora del evento: {event_time}")
+        if url:
+            details.append(f"Betwinner: {url}")
         return {
             "topic": topic,
             "title": f"VECTIQ · {alert_type}",
-            "message": (
-                f"{'EN VIVO' if live else 'PREPARTIDO'}\n"
-                f"{names}\n{wager}"
-            ),
+            "message": "\n".join(details),
             "priority": 4,
             "actions": [
                 {
                     "action": "copy",
                     "label": "COPIAR JUGADORES",
-                    "text": names,
-                },
-                {
-                    "action": "copy",
-                    "label": "COPIAR APUESTA",
-                    "text": wager,
+                    "value": names,
                 },
             ],
         }
@@ -84,14 +97,30 @@ class NtfyNotifier:
         *,
         live: bool,
         side: str = "under",
+        league: str | None = None,
+        sets: list[tuple[int, int]] | None = None,
+        status: str | None = None,
+        event_time: str | None = None,
+        url: str | None = None,
     ) -> bool:
-        """Queue a minimal public alert; never wait for the network."""
+        """Queue a public sports alert; never wait for the network."""
         if not self.topic or self._closing.is_set():
             return False
         if event_id in self._seen:
             return False
         payload = self.payload(
-            self.topic, alert_type, players, line, odds, live=live, side=side
+            self.topic,
+            alert_type,
+            players,
+            line,
+            odds,
+            live=live,
+            side=side,
+            league=league,
+            sets=sets,
+            status=status,
+            event_time=event_time,
+            url=url,
         )
         try:
             self._queue.put_nowait(payload)

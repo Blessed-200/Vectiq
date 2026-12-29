@@ -20,7 +20,7 @@ class RecordingSession:
         return Response()
 
 
-def test_payload_is_plain_minimal_and_has_exact_copy_actions():
+def test_payload_has_official_copy_action_schema_and_complete_sports_details():
     payload = NtfyNotifier.payload(
         "private-topic",
         "ST3",
@@ -28,27 +28,76 @@ def test_payload_is_plain_minimal_and_has_exact_copy_actions():
         105.5,
         2.2,
         live=True,
+        league="Masters. Rusia",
+        sets=[(11, 5), (9, 11)],
+        status="EN JUEGO",
+        event_time="2:06 PM Cuba",
+        url="https://betwinner.example/match/123",
     )
 
     assert payload["topic"] == "private-topic"
     assert payload["title"] == "VECTIQ · ST3"
-    assert payload["message"] == "EN VIVO\nJugador A vs Jugador B\nUNDER 105.5 · cuota 2.20"
+    assert payload["message"] == (
+        "EN VIVO\nJugador A vs Jugador B\nLiga: Masters. Rusia\n"
+        "UNDER 105.5 · cuota 2.20\nSets: 11-5 · 9-11\nEstado: EN JUEGO\n"
+        "Hora del evento: 2:06 PM Cuba\nBetwinner: https://betwinner.example/match/123"
+    )
     assert payload["priority"] == 4
-    assert payload["actions"] == [
-        {
-            "action": "copy",
-            "label": "COPIAR JUGADORES",
-            "text": "Jugador A vs Jugador B",
-        },
-        {
-            "action": "copy",
-            "label": "COPIAR APUESTA",
-            "text": "UNDER 105.5 · cuota 2.20",
-        },
-    ]
+    assert len(payload["actions"]) == 1
+    assert payload["actions"][0] == {
+        "action": "copy",
+        "label": "COPIAR JUGADORES",
+        "value": "Jugador A vs Jugador B",
+    }
+    assert "text" not in payload["actions"][0]
     assert "$" not in repr(payload)
     assert "bankroll" not in repr(payload).lower()
     assert "stake" not in repr(payload).lower()
+
+
+def test_missing_sports_details_are_omitted_not_fabricated():
+    payload = NtfyNotifier.payload(
+        "topic", "ST0", "Jugador A vs Jugador B", 100.5, None, live=False
+    )
+
+    assert payload["message"] == (
+        "PREPARTIDO\nJugador A vs Jugador B\nUNDER 100.5"
+    )
+    assert len(payload["actions"]) == 1
+    assert payload["actions"][0]["value"] == "Jugador A vs Jugador B"
+    assert "Liga:" not in payload["message"]
+    assert "Sets:" not in payload["message"]
+    assert "Estado:" not in payload["message"]
+    assert "Hora del evento:" not in payload["message"]
+    assert "Betwinner:" not in payload["message"]
+
+
+def test_successful_http_publish_sends_ntfy_json_with_value_schema():
+    session = RecordingSession()
+    notifier = NtfyNotifier("topic", session=session)
+
+    assert notifier.submit(
+        "st0:1",
+        "ST0",
+        "Jugador A vs Jugador B",
+        100.5,
+        2.25,
+        live=False,
+        league="Masters. Rusia",
+        url="https://betwinner.example/match/1",
+    )
+    notifier._queue.join()
+    notifier.close()
+
+    assert len(session.payloads) == 1
+    url, payload, timeout = session.payloads[0]
+    assert url == "https://ntfy.sh"
+    assert payload["actions"] == [{
+        "action": "copy",
+        "label": "COPIAR JUGADORES",
+        "value": "Jugador A vs Jugador B",
+    }]
+    assert timeout == (1.0, 2.0)
 
 
 def test_unconfigured_topic_disables_ntfy(monkeypatch):
@@ -184,7 +233,7 @@ def test_collector_ntfy_only_accepts_operational_st0_st3_st5_stc(tmp_path):
     collector._ntfy_alert("st0:1", "ST0", "A vs B", 100, 2.2, live=False)
     collector._ntfy_alert("st3:2", "ST3", "A vs B", 100, 2.2, live=True)
     collector._ntfy_alert("st5:3", "ST5", "A vs B", 100, 2.2, live=True)
-    collector._ntfy_alert("stc:4", "STC · R1", "A vs B", 100, 2.2, live=True)
+    collector._ntfy_alert("stc:4", "STC", "A vs B", 100, 2.2, live=True)
     collector._ntfy_alert("st4:4", "ST4", "A vs B", 100, 2.2, live=True)
     collector._ntfy_alert("pre:6", "PREPARTIDO", "A vs B", 100, 2.2, live=False)
     collector._ntfy_alert("masters:7", "MASTERS", "A vs B", 100, 2.2, live=True)
@@ -192,3 +241,33 @@ def test_collector_ntfy_only_accepts_operational_st0_st3_st5_stc(tmp_path):
     notifier.close()
 
     assert len(session.payloads) == 4
+
+
+def test_lab_alert_hooks_do_not_publish_to_ntfy(tmp_path):
+    from vectiq.collector import Collector
+    from vectiq.store.tape import TapeWriter
+
+    submitted = []
+
+    class NtfyRecorder:
+        def submit(self, *args, **kwargs):
+            submitted.append((args, kwargs))
+
+        def close(self):
+            pass
+
+    class LabRecorder:
+        def st_bet(self, *_args):
+            pass
+
+    collector = Collector(
+        client=type("Client", (), {})(),
+        tape=TapeWriter(tmp_path / "tape"),
+        lab=LabRecorder(),
+        ntfy_notifier=NtfyRecorder(),
+    )
+    collector.trading = lambda _now: True
+
+    collector._lab("st_bet", "st0", object(), object())
+
+    assert submitted == []
